@@ -313,6 +313,10 @@ def predict_uploaded_dataset(uploaded_df: pd.DataFrame) -> pd.DataFrame:
     for index, label in enumerate(model.label_encoder.classes_):
         results[f"probability_{str(label).lower()}"] = probabilities[:, index]
 
+    # Calculate anomaly score: 1 - P(Trusted)
+    if "probability_trusted" in results.columns:
+        results["anomaly_score"] = 1.0 - results["probability_trusted"]
+
     return results.reset_index(drop=True)
 
 
