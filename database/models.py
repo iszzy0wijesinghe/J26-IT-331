@@ -241,3 +241,6 @@ class SensorObservationRecord(Base):
             "observed_at",
         ),
     )
+
+# Register additive C1/C2/C4/Golden evidence store in Base.metadata.
+from database.evidence_models import ComponentEvidenceRecord  # noqa: E402, F401
