@@ -1,0 +1,7 @@
+# Startup prompt — GeoNex Core / IoT / Full-Platform development
+
+I'm Core / IoT / Platform developer for GeoNex. Read `DEVELOPMENT_HANDOVER_2026-12-07.md`, `AGENTS.md`, `docs/development/CORE_AND_IOT_PLATFORM_PLAN.md`, `docs/development/REPO_AUDIT_AND_CHANGE_MAP.md`, `docs/development/SHARED_CONTRACTS_AND_DATA_POLICY.md`, and inspect the actual current branch source before coding.
+
+We have finalized **two physical demo arms** (Arm 01 user reports built; Arm 02 to build), each with one Hub, one UART-connected Type A, one UART-connected Type B, and one independent bidirectional LoRa Backup Pipe, on a shared Main Black Box/AI host. The system stays dynamic for additional registered zones and pipes; 10 km LoRa is a test target. We use local AI/DB plus VPS/DB with reliable two-way application synchronization, Admin web RBAC, Android field GNSS survey, Customer Portal, provisional MVP exposure polygons and safe alerts. Do not change C1–C4 scientific scope or the risk-first, variable-horizon C3.
+
+First audit main repository packages/migrations/contracts/simulator, then inspect user-supplied hardware sketches and pin map. Propose the first tested Core PR (device registry/telemetry schema and two-arm fixture) including exact code, paths, tests, migrations and PowerShell commands. No destructive reset; no guessed project files; no fake successful firmware/inference claims. Confirm integration impact and component owner approvals for changes to shared contracts.

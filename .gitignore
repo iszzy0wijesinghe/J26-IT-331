@@ -80,3 +80,33 @@ temp/
 # Local test outputs
 test-results/
 coverage.xml
+
+# -------------------------------------------------------------------
+# Research-data and application build artifacts (added 2026-12-07)
+# Preserve small dataset/provenance MANIFESTS under data/manifests/
+# -------------------------------------------------------------------
+data/external/**
+!data/external/.gitkeep
+data/physical/**
+!data/physical/.gitkeep
+data/synthetic/**
+!data/synthetic/.gitkeep
+data/splits/**
+!data/splits/.gitkeep
+models/**/*.pkl
+models/**/*.joblib
+models/**/*.pt
+models/**/*.pth
+models/**/*.onnx
+models/**/*.safetensors
+mlruns/
+web/**/node_modules/
+web/**/.next/
+web/**/dist/
+web/**/build/
+mobile/**/.gradle/
+mobile/**/build/
+mobile/**/.idea/
+mobile/**/local.properties
+*.keystore
+*.jks

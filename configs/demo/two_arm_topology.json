@@ -1,0 +1,67 @@
+{
+  "schema_version": "1.0",
+  "purpose": "DESIGN_ONLY_NOT_LIVE_DEVICE_REGISTRY",
+  "gateway_device_id": "MAIN-BLACKBOX-GW-01",
+  "zones": [
+    {
+      "zone_id": "Z01",
+      "build_status": "BUILT_UNVERIFIED",
+      "hub": {
+        "device_id": "Z01-HUB-01",
+        "transport": "LORA_DIRECT"
+      },
+      "pipes": [
+        {
+          "device_id": "Z01-A-01",
+          "kind": "TYPE_A",
+          "transport": "UART",
+          "hub_id": "Z01-HUB-01",
+          "independent_power": false
+        },
+        {
+          "device_id": "Z01-B-01",
+          "kind": "TYPE_B",
+          "transport": "UART",
+          "hub_id": "Z01-HUB-01",
+          "independent_power": false
+        },
+        {
+          "device_id": "Z01-BK-01",
+          "kind": "BACKUP",
+          "transport": "LORA_DIRECT",
+          "independent_power": true
+        }
+      ]
+    },
+    {
+      "zone_id": "Z02",
+      "build_status": "PLANNED",
+      "hub": {
+        "device_id": "Z02-HUB-01",
+        "transport": "LORA_DIRECT"
+      },
+      "pipes": [
+        {
+          "device_id": "Z02-A-01",
+          "kind": "TYPE_A",
+          "transport": "UART",
+          "hub_id": "Z02-HUB-01",
+          "independent_power": false
+        },
+        {
+          "device_id": "Z02-B-01",
+          "kind": "TYPE_B",
+          "transport": "UART",
+          "hub_id": "Z02-HUB-01",
+          "independent_power": false
+        },
+        {
+          "device_id": "Z02-BK-01",
+          "kind": "BACKUP",
+          "transport": "LORA_DIRECT",
+          "independent_power": true
+        }
+      ]
+    }
+  ]
+}

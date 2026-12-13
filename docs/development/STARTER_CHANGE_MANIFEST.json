@@ -1,0 +1,320 @@
+{
+  "date": "2026-12-07",
+  "source": "J26-IT-331-main.zip supplied by user",
+  "source_sha256": "f2873133e4e54715f36d3dbb2ba193f6816cc7827a233747bf0f3a9d2a583837",
+  "original_snapshot_file_count": 138,
+  "overwritten_existing_files": [
+    ".gitignore",
+    "README.md"
+  ],
+  "deleted_existing_files": [],
+  "overlay_files_before_manifest": 61,
+  "files": [
+    {
+      "path": ".gitignore",
+      "change": "EDIT_APPEND",
+      "sha256": "bbf4414539efa4bfd5eaa259e9a5f574ce55121c504ec3400297da377dea3763"
+    },
+    {
+      "path": "AGENTS.md",
+      "change": "ADD",
+      "sha256": "05c2fa6d7de4825174ccb6286f23927b2ac0fbd3b69d71fae891ecd786fc8585"
+    },
+    {
+      "path": "APPLY_STARTER_SAFELY.py",
+      "change": "ADD",
+      "sha256": "c4bdd7563bfec8cbc08429330907842d222888c492256304d626366f7ee9fa2c"
+    },
+    {
+      "path": "DEVELOPMENT_HANDOVER_2026-12-07.md",
+      "change": "ADD",
+      "sha256": "8a8a788264f995647f5a2dde0662e3c7d2620c5df7adc9647208e57013a38c59"
+    },
+    {
+      "path": "DEVELOPMENT_START_HERE.md",
+      "change": "ADD",
+      "sha256": "3c2482e23ac5a22712d0ea435127157a261caa1a2ecc33fbe566786f3c31e376"
+    },
+    {
+      "path": "README.md",
+      "change": "EDIT_APPEND",
+      "sha256": "2300fa4e7fcc2b649f1bd26f8401f49a3433cb9b613968f786848ca91caf3ef6"
+    },
+    {
+      "path": "apps/geospatial/README.md",
+      "change": "ADD",
+      "sha256": "8802f562d2fd49f796f0ea7f4d021d432d432878301f3d6f5c4f9e48bc062062"
+    },
+    {
+      "path": "apps/local_sync/README.md",
+      "change": "ADD",
+      "sha256": "ad4998b50eb515b3956a69e26a9411645b5e40a75d7c6452563815d50f9672e2"
+    },
+    {
+      "path": "apps/model_ops/README.md",
+      "change": "ADD",
+      "sha256": "2f96c1e3d2f3d689d009b0622fe44ba23e8f52d0e8ad8e177fee2e8cc0569190"
+    },
+    {
+      "path": "apps/notifications/README.md",
+      "change": "ADD",
+      "sha256": "a4aecd77a5e78fed92f0358eff056b2bfbf3edf0c0a0f2567b5956b154b79934"
+    },
+    {
+      "path": "apps/vps_api/README.md",
+      "change": "ADD",
+      "sha256": "6341c612e1795530b154a5bddb98c15249c6a0107dd9d4a78c7a81b5ab3cc697"
+    },
+    {
+      "path": "components/c1_credibility/README.md",
+      "change": "ADD",
+      "sha256": "f6e72f4e97847b454df4ce6d17583a1077d36ad6c255434466322f9cc49840e2"
+    },
+    {
+      "path": "components/c2_diagnostics/README.md",
+      "change": "ADD",
+      "sha256": "d1576cb458c22c7030ddcf98e0d0013a9579bdcd669e02c03ae52ba678d44d33"
+    },
+    {
+      "path": "components/c3_forecasting/README.md",
+      "change": "ADD",
+      "sha256": "f3a43942b5c5e1212b7d3bc0fc7f48b4a97bc5a9777c255450ddf610c2f86c2e"
+    },
+    {
+      "path": "components/c4_trust/README.md",
+      "change": "ADD",
+      "sha256": "2ec8611b0794a8fc90a4a1a400ab4a76f0bdf64f45d20d6f7b885ea87f4daa2e"
+    },
+    {
+      "path": "configs/demo/two_arm_topology.json",
+      "change": "ADD",
+      "sha256": "2266e42d407d589784ab31991f208b6f8a4c9e5ccaf534d03d93ffec5ee78399"
+    },
+    {
+      "path": "deployment/vps/README.md",
+      "change": "ADD",
+      "sha256": "7886c0e032a9aa47399a63618369c9d54f6722eac830d29c43562f928d269d16"
+    },
+    {
+      "path": "docs/components/C1_DEV_START.md",
+      "change": "ADD",
+      "sha256": "d2978b1602b9ba5e242898c85c8a3094d4c55a31ebbe1a694c285ee8b08ff1cd"
+    },
+    {
+      "path": "docs/components/C2_DEV_START.md",
+      "change": "ADD",
+      "sha256": "ab83aa3b3cceb7fdddbe14f5903696011135c68d8ffebb1b4f4cd0a73bdc14a2"
+    },
+    {
+      "path": "docs/components/C3_DEV_START.md",
+      "change": "ADD",
+      "sha256": "e9dee374ccb165e9868aa1ff6808c330cac1421294f48cb7d596916a8da1b2dc"
+    },
+    {
+      "path": "docs/components/C4_DEV_START.md",
+      "change": "ADD",
+      "sha256": "31612aeac2de534d3743166c20465f30d6a25bef5c4d2fb14a5bc4d8223378df"
+    },
+    {
+      "path": "docs/development/BRANCHING_AND_TEAM_HANDOFF.md",
+      "change": "ADD",
+      "sha256": "33f31eda59201bf523878351cb1f0c07e3f54c7fe10f05898d6d320aaa8326ed"
+    },
+    {
+      "path": "docs/development/CORE_AND_IOT_PLATFORM_PLAN.md",
+      "change": "ADD",
+      "sha256": "84a81b47146e6d27bb5db6573f5ddbd8569f87753203983329ee3de4e418c219"
+    },
+    {
+      "path": "docs/development/CROSS_COMPONENT_INTERFACE_MATRIX.md",
+      "change": "ADD",
+      "sha256": "570830a4306a37a5bb3e17dd37f384d6d0c803069a6f6a638f8a6140a8add379"
+    },
+    {
+      "path": "docs/development/DATA_ACQUISITION_AND_NBRO_POLICY.md",
+      "change": "ADD",
+      "sha256": "b18128dc4e7831bddf5bb52a327c008b99ecdaa631cac003a0e5409a69021b0c"
+    },
+    {
+      "path": "docs/development/DECISION_BASELINE_2026-12-07.md",
+      "change": "ADD",
+      "sha256": "8096dccfa3f3e3fc3ee94a37298890aea78faee2da07cc1542ed85767f950b08"
+    },
+    {
+      "path": "docs/development/FIRST_SPRINT_OWNERSHIP_TASKS.md",
+      "change": "ADD",
+      "sha256": "0e0e460c5308b5ee7ab5fcde84df54d00b31593591d43707aac3474ea65dbba9"
+    },
+    {
+      "path": "docs/development/IMPLEMENTATION_MILESTONES_AND_TESTS.md",
+      "change": "ADD",
+      "sha256": "f92b9f1e3083cfd80f8212adefcb6b32e6c026715b327d8bc5e4d9ed1a668068"
+    },
+    {
+      "path": "docs/development/MLOPS_AND_CHAMPION_WORKFLOW.md",
+      "change": "ADD",
+      "sha256": "d59dff5294bd12972b69b4efe70980ea46e958a5da6aefb305702aa5d4dc967c"
+    },
+    {
+      "path": "docs/development/OPEN_VALIDATION_RISKS.md",
+      "change": "ADD",
+      "sha256": "b393c1d219c40f6f8a179c4f41a45272ea6c8c8bef1333e0beafb76ec9b0ba22"
+    },
+    {
+      "path": "docs/development/REPOSITORY_STRUCTURE_TARGET.md",
+      "change": "ADD",
+      "sha256": "4a3f451bc1397a0d06e8c5c5100317c481a337c69cf019c2a820bcd9729891f1"
+    },
+    {
+      "path": "docs/development/REPO_AUDIT_AND_CHANGE_MAP.md",
+      "change": "ADD",
+      "sha256": "149827dba2b12ff054cb5eaff52d004e4fab8da49ee99d0ded5d1bf625f73ccc"
+    },
+    {
+      "path": "docs/development/SHARED_CONTRACTS_AND_DATA_POLICY.md",
+      "change": "ADD",
+      "sha256": "439f493e847786953370bd40d1e9523b543fd1eff884b77ba139dc2bc9df1026"
+    },
+    {
+      "path": "docs/development/TWO_ARM_HARDWARE_REGISTER_TEMPLATE.md",
+      "change": "ADD",
+      "sha256": "c0f03fbc2dc0916fac39e1e86f086a84fa47f291778cd99305abbbd900195b83"
+    },
+    {
+      "path": "docs/prompts/README.md",
+      "change": "ADD",
+      "sha256": "b548c89f64cd9286c539dc9b1a7376a33e289f81bbb48f02393a4b0a3ebd54ee"
+    },
+    {
+      "path": "docs/prompts/START_C1.md",
+      "change": "ADD",
+      "sha256": "9c5e9d141a9b4d52cf330be1b71a0b4f111dcae300ea0449cfa60ef1cf3da05d"
+    },
+    {
+      "path": "docs/prompts/START_C2.md",
+      "change": "ADD",
+      "sha256": "44cff67dd641b6b689a173f8be7817373dc91f004a1f624a43187a137c50d10c"
+    },
+    {
+      "path": "docs/prompts/START_C3.md",
+      "change": "ADD",
+      "sha256": "1a9e34682ec8b79573462ead6fd994eb2cba4e0bbd39b75b9e2022278db2b96d"
+    },
+    {
+      "path": "docs/prompts/START_C4.md",
+      "change": "ADD",
+      "sha256": "6c0b2f515f3c506a7fa40d54540c38579fb30da274a861f0862f9894dff208ff"
+    },
+    {
+      "path": "docs/prompts/START_CORE.md",
+      "change": "ADD",
+      "sha256": "3496e8d245fb90c4c3c2608c6610cc3d4b7be06f87dcc6b6bc8939fd905408e0"
+    },
+    {
+      "path": "docs/reference/GeoNex_Handoff_2026-11-17.md",
+      "change": "ADD",
+      "sha256": "ece13394dd02938ef159b7f833e8f6091d2d80367807c0ff6e0b1c769f25a823"
+    },
+    {
+      "path": "docs/reference/GeoNex_Requirements_v4_2026-11-17.md",
+      "change": "ADD",
+      "sha256": "0a589f7a836b5e4545d7d71fee7feb44b0f6fdcc70c9aba02980250a46efe3c2"
+    },
+    {
+      "path": "experiments/c1/README.md",
+      "change": "ADD",
+      "sha256": "e566000d6c55472f2000cf4f78242e6dcb7a835a85bdc3c051aa4757d38da771"
+    },
+    {
+      "path": "experiments/c2/README.md",
+      "change": "ADD",
+      "sha256": "03a9613ae78e873b5be8a13d8698edbe78c326443257d37a9f81e2b31fda54b1"
+    },
+    {
+      "path": "experiments/c3/README.md",
+      "change": "ADD",
+      "sha256": "9ef1a146e000e9e0cd9f30cad4c55656ffe9671bf02442706f36c8d1c7541738"
+    },
+    {
+      "path": "experiments/c4/README.md",
+      "change": "ADD",
+      "sha256": "c2e374ced02ae1441a9d8838a61833c75af85f4b9e51261d08804ac395ca0a3f"
+    },
+    {
+      "path": "firmware/backup_pipe/README.md",
+      "change": "ADD",
+      "sha256": "3463ceedf96f5e99ac01feb2a33d20197c5ced83d8b51ccc5f3a686ca93c995d"
+    },
+    {
+      "path": "firmware/common/README.md",
+      "change": "ADD",
+      "sha256": "92182eeabf39cbec69e1a0774a0b2cac322b392d5f670b66926eb01d6108bcb0"
+    },
+    {
+      "path": "firmware/main_gateway/README.md",
+      "change": "ADD",
+      "sha256": "e3824be832aa3bc3bbca3bc1496274224a06c19be618a0840e3eab26f38b749f"
+    },
+    {
+      "path": "firmware/sensor_hub/README.md",
+      "change": "ADD",
+      "sha256": "36a703f5fc4343a6ffcc3b4ffe7e53b06ad4d3620ac08fe4ee063e59ac870441"
+    },
+    {
+      "path": "firmware/type_a/README.md",
+      "change": "ADD",
+      "sha256": "31293765c18bdbbd6088383cfbdf0b4896f92452e825de364ea3f076ff02e56e"
+    },
+    {
+      "path": "firmware/type_b/README.md",
+      "change": "ADD",
+      "sha256": "6fef8409ff6f44cefc33f45041363f9a3065ed472db8b0a63a49d5a12d88744d"
+    },
+    {
+      "path": "mobile/android-survey/README.md",
+      "change": "ADD",
+      "sha256": "4d94698dc583b432dc992f4b095d23b3bcab7e9bcaaf601a237e97512e499c0e"
+    },
+    {
+      "path": "scripts/setup/validate_demo_topology.py",
+      "change": "ADD",
+      "sha256": "1bdd608551022bf50bfb2d9f51a3699eedf5299a1874cb4232bffb889cf56166"
+    },
+    {
+      "path": "services/geospatial/README.md",
+      "change": "ADD",
+      "sha256": "81833d71413dc24cc54a17bcb02e973b7bc62803bd5f55b414d269e07d9c4878"
+    },
+    {
+      "path": "services/notifications/README.md",
+      "change": "ADD",
+      "sha256": "9f560117aae98b4d426afc9d9cdecbc86ef5883bc341f2f6902ba5f8878331ec"
+    },
+    {
+      "path": "services/sync/README.md",
+      "change": "ADD",
+      "sha256": "9e902b88ad14fa0f29f80d4a1c954caf1918afd5b420efb4f9ffb64c435ff779"
+    },
+    {
+      "path": "shared/config/topology_registry.py",
+      "change": "ADD",
+      "sha256": "c1f7c238dbd97d8ae0c2a6851ceb435e24cf8b8e2d26a00c9df15a6e9469aa37"
+    },
+    {
+      "path": "tests/unit/test_demo_topology.py",
+      "change": "ADD",
+      "sha256": "c4e9366da39146f5098f8a6258384d4b39e8d400a71cd38f92ec128f27a08ea3"
+    },
+    {
+      "path": "web/admin/README.md",
+      "change": "ADD",
+      "sha256": "ada51c3b707dde5b173c828046ece58de4bac865d8a55e11dd2375d02ba165d9"
+    },
+    {
+      "path": "web/customer/README.md",
+      "change": "ADD",
+      "sha256": "6cc4ccce96c140085b1bbf738f4c990d50be279c8def99d39e310630faee5d66"
+    }
+  ],
+  "note": "Additive main snapshot starter; no model/firmware implementation or physical hardware proof asserted"
+}
