@@ -30,3 +30,13 @@ Within a component chat, stay within owned code and task scope. Shared contract,
 - The Admin `Project documents` page provides read-only access to permitted repository Markdown files. Source changes must happen in Git, not in the docs viewer.
 - Keep C1–C4 data-adapter proposals separate. Backend APIs must verify auth, zone scope, staleness and provenance before exposure to production users.
 - The next new-chat Core prompt is `docs/prompts/START_CORE_UI.md`.
+
+## 13 December 2026 — Concurrent development handoff and evidence dashboards
+
+**Use the latest entrypoints:** `docs/development/CONCURRENT_DEVELOPMENT_HANDOVER_2026-12-13.md`, `docs/development/SETUP_WINDOWS_MACOS.md`, `docs/development/OBSERVABILITY_DATA_CONTRACTS.md`, and `docs/development/SHARED_DASHBOARD_COMPONENT_OWNERSHIP.md`. They add newer **implementation status** without replacing the frozen 7 Dec/17 Nov research objectives.
+
+- When user writes **"I'm C1"** use `docs/components/C1_TEAM_START_2026-12-13.md` and `docs/prompts/START_C1_TEAM_2026-12-13.md`.
+- **"I'm C2"** uses the C2 matching 2026-12-13 files; similarly C3 and C4 use their matching files.
+- If the user is on Windows or macOS, provide commands for that OS. All developers must use the same reviewed merged `main` before new component branches.
+- Core owns `apps/observability/`, `apps/api/`, `web/shared/`, DB migrations and the evidence table. Components own `components/cN_...`, and call Core's typed evidence publication adapter to feed the C1/C2/Golden/C4 UI. No component may forge a data row to make a dashboard look live.
+- Admin now has Data & Integrity and Security Management preview pages; database query is **opt-in local only**, not production authentication. Project Markdown under Git `docs/` is not automatically attached as ChatGPT Project files; user must upload to Project knowledge.

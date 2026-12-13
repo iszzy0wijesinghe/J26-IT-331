@@ -10,6 +10,7 @@ export async function getJson(url) {
 }
 export const endpoints = Object.freeze({
   health: '/api/v1/health',
+  evidence: (page, filters) => '/api/v1/bootstrap/evidence/' + encodeURIComponent(page) + '?' + new URLSearchParams(filters).toString(),
   topology: '/api/v1/bootstrap/topology',
   modules: '/api/v1/bootstrap/modules',
   docs: '/api/v1/bootstrap/docs',

@@ -10,3 +10,25 @@
 @media(max-width:1150px){.metrics{grid-template-columns:repeat(2,1fr)}.docs-layout{grid-template-columns:220px minmax(0,1fr)}}
 @media(max-width:820px){.sidebar{position:fixed;transform:translateX(-102%);transition:transform .2s ease;box-shadow:20px 0 40px rgba(0,0,0,.1)}.sidebar--open{transform:translateX(0)}.menu-trigger{display:block}.preview-ribbon{padding:10px 20px}.content-slot{padding-top:24px}.page-head{flex-direction:column;gap:10px}.hero{padding:26px}.hero-mark{display:none}}
 @media(max-width:600px){.metrics,.metrics--customer,.two-column,.docs-layout{grid-template-columns:1fr}.metric{padding:16px}.metric strong{font-size:1.35rem}.pipeline{grid-template-columns:1fr}.docs-list{max-height:200px}.hero h2{font-size:1.32rem}.panel{padding:18px}.toolbar{padding:0 18px}.preview-ribbon{font-size:.62rem}.doc-viewer{min-height:250px}}
+
+/* Evidence-first C1/C2/C4/Golden research observability (never fabricated). */
+.evidence-root{display:flex;flex-direction:column;gap:18px}
+.evidence-toolbar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;border:1px solid var(--line);border-radius:13px;background:var(--white);padding:14px 18px}
+.evidence-filter{display:flex;flex-direction:column;gap:5px;color:var(--muted);font-size:.73rem;font-weight:650;min-width:140px}
+.evidence-select{height:36px;border:1px solid var(--line);background:var(--white);border-radius:8px;padding:0 10px;color:var(--ink);max-width:230px;width:100%;font-size:.83rem}
+.evidence-select:focus{outline:2px solid var(--accent);outline-offset:2px}
+.evidence-toolbar .button{height:36px;white-space:nowrap}
+.evidence-chart{width:100%;overflow:hidden}
+.evidence-chart svg{display:block;width:100%;height:auto;max-height:365px;border:1px solid var(--line);border-radius:12px;background:#fff;margin:10px 0 12px}
+.evidence-legend{display:flex;align-items:center;flex-wrap:wrap;gap:12px 20px;margin:6px 0 10px}
+.evidence-legend-item{display:flex;align-items:center;gap:7px;font-size:.74rem;color:var(--muted)}
+.evidence-legend-item i{width:19px;height:4px;border-radius:4px;display:inline-block}
+.legend-raw{background:#6b82a9}.legend-c1_clean{background:#168b87}.legend-golden{background:#3449a5}.legend-backup_recovered{background:#a87931}
+.evidence-correlation{border:1px solid var(--line);border-radius:11px;padding:14px 16px;margin-bottom:12px;background:#fff}
+.evidence-correlation h3{margin:0 0 7px}.evidence-correlation p{margin:6px 0}
+.evidence-detail{font-size:.78rem;padding:7px 9px;margin:5px 0;background:#f6f8fa;border-radius:6px;overflow-wrap:anywhere}
+.evidence-result .data-table td{font-size:.76rem;vertical-align:top;overflow-wrap:anywhere}
+.evidence-result .table-wrap{overflow-x:auto}
+.evidence-result .data-table{min-width:720px}
+@media(max-width:740px){.evidence-filter{min-width:calc(50% - 12px);flex:1}.evidence-toolbar .button{width:100%}.evidence-result .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:420px){.evidence-filter{min-width:100%}.evidence-result .metrics{grid-template-columns:1fr}}

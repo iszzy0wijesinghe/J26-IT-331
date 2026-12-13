@@ -15,11 +15,13 @@ import ipaddress
 import os
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from shared.config.topology_registry import load_topology_fixture
+from apps.observability.read import ALLOWED_PAGES, get_dashboard_page
+from database.session import create_database_engine, create_session_factory
 
 ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / "web"
@@ -147,6 +149,51 @@ def docs_content(document_path: str, request: Request) -> dict:
     except (OSError, UnicodeError):
         raise HTTPException(status_code=404, detail="Document unavailable") from None
     return {"id": document_path, "format": "markdown", "markdown": markdown}
+
+
+@app.get("/api/v1/bootstrap/evidence/{page}")
+def evidence_page(
+    page: str,
+    request: Request,
+    window_hours: int = Query(default=168),
+    source: str = Query(default="PHYSICAL_DEMO"),
+    zone: str | None = Query(default=None),
+) -> dict:
+    """Explicit opt-in read-only view of actually persisted GeoNex records.
+
+    No synthetic fallback, no assessment generation, no production commands.
+    This endpoint is NOT a production authenticated Admin interface.
+    """
+    _require_preview(request)
+    if page not in ALLOWED_PAGES or window_hours not in (24, 168, 720, 2160):
+        raise HTTPException(status_code=400, detail="Unsupported page or time window")
+    if source not in {"PHYSICAL_DEMO", "SYNTHETIC", "SIMULATED", "EXTERNAL", "ALL"}:
+        raise HTTPException(status_code=400, detail="Unsupported evidence origin")
+    if zone is not None and (not zone or len(zone) > 128 or
+                             not all(c.isalnum() or c in "-_" for c in zone)):
+        raise HTTPException(status_code=400, detail="Invalid zone identifier")
+    if os.getenv("GEONEX_OBSERVABILITY_DB_ENABLED", "").strip() != "1":
+        return {
+            "schema_version": "1.0", "status": "NOT_CONNECTED", "is_live": False,
+            "source": "NO_DATABASE_ACCESS", "rows": [], "totals": {}, "security": None,
+            "series": {"raw": [], "c1_clean": [], "golden": [], "backup_recovered": []},
+            "sensor_options": [], "correlations": [], "recent_reason_counts": [],
+            "message": "Set GEONEX_OBSERVABILITY_DB_ENABLED=1 for local read-only DB preview.",
+        }
+    # Fresh, short-lived session per request. The production API will replace
+    # this with an authenticated, RBAC-scoped read service.
+    try:
+        engine = create_database_engine()
+        try:
+            factory = create_session_factory(engine)
+            with factory() as session:
+                return get_dashboard_page(session, page=page, window_hours=window_hours,
+                                          zone=zone, source=source)
+        finally:
+            engine.dispose()
+    except Exception:
+        # Do not expose database DSNs or internal exceptions to the browser.
+        raise HTTPException(status_code=503, detail="Local evidence store unavailable or migration missing") from None
 
 
 @app.get("/")

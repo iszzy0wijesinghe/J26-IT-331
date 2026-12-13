@@ -11,3 +11,7 @@ Copy the content of the relevant prompt to a **new chat in the same GeoNex Proje
 | `I'm Core / IoT` | `START_CORE.md` | `../development/CORE_AND_IOT_PLATFORM_PLAN.md` | `feature/core-iot-vps-integration` |
 
 **Every component chat must keep the same full GeoNex architecture, yet implement only its owned scope**. Shared interface changes require Core review; two-arm setup remains a whole-system requirement.
+
+## New start prompts (13 December 2026)
+
+Use `START_C1_TEAM_2026-12-13.md`, `START_C2_TEAM_2026-12-13.md`, `START_C3_TEAM_2026-12-13.md`, `START_C4_TEAM_2026-12-13.md` in new chats **inside the GeoNex Full AI/ML Project**, after adding the handover and current repo to the Project's files if missing. The pre-13-Dec prompts remain as historical reference; these include the new Admin evidence events and Windows/macOS setup. Do not assume a GitHub branch was automatically created or updated by a chat.

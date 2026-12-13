@@ -1,5 +1,6 @@
 import { ADMIN_PAGES, CUSTOMER_PAGES, PAGE_META } from './config.js';
 import { getJson, endpoints } from './api.js';
+import { renderEvidencePage, EVIDENCE_ROUTES } from './observability.js';
 
 const type = document.body.dataset.app === 'customer' ? 'customer' : 'admin';
 const pages = type === 'admin' ? ADMIN_PAGES : CUSTOMER_PAGES;
@@ -220,7 +221,7 @@ let contentSlot;
 function renderContent(focus) {
   if(!contentSlot) return;
   const route=currentRoute();
-  contentSlot.replaceChildren(heading(...PAGE_META[route]),(renderers[route] || renderOverview)());
+  contentSlot.replaceChildren(heading(...PAGE_META[route]),EVIDENCE_ROUTES.has(route) ? renderEvidencePage(route) : (renderers[route] || renderOverview)());
   for(const a of document.querySelectorAll('.nav-link')) {
     const active=a.getAttribute('href')==='#'+route;
     a.classList.toggle('nav-link--active',active);
@@ -245,14 +246,14 @@ function mount() {
     a.addEventListener('click',()=>sidebar.classList.remove('sidebar--open'));
     nav.append(a);
   }
-  sidebar.append(nav,element('div','sidebar-foot',element('span','status-dot'), 'BOOTSTRAP · NO LIVE DATA'));
+  sidebar.append(nav,element('div','sidebar-foot',element('span','status-dot'), 'DEVELOPER VIEW · PROVENANCE REQUIRED'));
   const main=element('main','main');
   const menu=button('☰',()=>sidebar.classList.toggle('sidebar--open'),'menu-trigger');menu.setAttribute('aria-label','Toggle menu');
   const toolbar=element('div','toolbar',menu,element('div','toolbar-title',type==='admin'?'GeoNex / Administration':'GeoNex / Customer Portal'),
     link(type==='admin'?'Customer preview ↗':'Admin preview ↗',type==='admin'?'/ui/customer/':'/ui/admin/','switch-link'));
   contentSlot=element('div','content-slot');
   const footer=element('footer','footer','GeoNex J26-IT-331 · Developer-only local preview · No verified hazard guidance');
-  main.append(toolbar,element('div','preview-ribbon','DESIGN FIXTURE / DEVELOPMENT PREVIEW — Not connected to live sensing, customer accounts, or production alerts'),contentSlot,footer);
+  main.append(toolbar,element('div','preview-ribbon','LOCAL DEVELOPMENT PREVIEW — evidence pages read stored DB rows only when explicitly enabled; no production controls or customer accounts'),contentSlot,footer);
   layout.append(sidebar,main);root.replaceChildren(layout);
   window.addEventListener('hashchange',()=>{renderContent();window.scrollTo(0,0);});
   renderContent();
