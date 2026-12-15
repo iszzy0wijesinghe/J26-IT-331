@@ -1,4 +1,3 @@
-
 """Dynamic reporting schedule contracts for GeoNex C3."""
 
 from dataclasses import dataclass
@@ -9,7 +8,6 @@ from components.c3_forecasting.golden_reader import (
     validate_timestamp,
 )
 from shared.enums import SourceOrigin
-
 
 REPORTING_SCHEDULE_VERSION = "1.0.0"
 
@@ -54,11 +52,8 @@ class ReportingSchedule:
             "sensor_instance_id",
             "operating_mode",
         ):
-
             if not getattr(self, name).strip():
-                raise ValueError(
-                    f"{name} cannot be empty"
-                )
+                raise ValueError(f"{name} cannot be empty")
 
         validate_timestamp(
             self.effective_from,
@@ -76,43 +71,21 @@ class ReportingSchedule:
         )
 
         if self.effective_until <= self.effective_from:
-
-            raise ValueError(
-                "Schedule end must follow its start"
-            )
+            raise ValueError("Schedule end must follow its start")
 
         if self.grace_seconds < 0:
-
-            raise ValueError(
-                "Grace period cannot be negative"
-            )
+            raise ValueError("Grace period cannot be negative")
 
         if self.interval_seconds is None:
-
             if self.grace_seconds != 0:
-
-                raise ValueError(
-                    "Silent schedules cannot have "
-                    "a reporting grace period"
-                )
+                raise ValueError("Silent schedules cannot have a reporting grace period")
 
         else:
-
             if self.interval_seconds <= 0:
+                raise ValueError("Reporting interval must be positive")
 
-                raise ValueError(
-                    "Reporting interval must be positive"
-                )
-
-            if (
-                self.grace_seconds
-                >= self.interval_seconds
-            ):
-
-                raise ValueError(
-                    "Grace period must be shorter "
-                    "than reporting interval"
-                )
+            if self.grace_seconds >= self.interval_seconds:
+                raise ValueError("Grace period must be shorter than reporting interval")
 
     @property
     def is_silent(self) -> bool:
@@ -162,31 +135,17 @@ def generate_expected_reports(
     validate_timestamp(as_of, "as_of")
 
     if start_time >= end_time:
-
-        raise ValueError(
-            "Start time must precede end time"
-        )
+        raise ValueError("Start time must precede end time")
 
     if maximum_slots <= 0:
+        raise ValueError("maximum_slots must be positive")
 
-        raise ValueError(
-            "maximum_slots must be positive"
-        )
-
-    if (
-        schedule.available_at > as_of
-        or schedule.is_silent
-    ):
-
+    if schedule.available_at > as_of or schedule.is_silent:
         return ()
 
-    interval = timedelta(
-        seconds=schedule.interval_seconds
-    )
+    interval = timedelta(seconds=schedule.interval_seconds)
 
-    grace = timedelta(
-        seconds=schedule.grace_seconds
-    )
+    grace = timedelta(seconds=schedule.grace_seconds)
 
     lower = max(
         start_time,
@@ -201,9 +160,7 @@ def generate_expected_reports(
     if lower >= upper:
         return ()
 
-    elapsed = (
-        lower - schedule.effective_from
-    )
+    elapsed = lower - schedule.effective_from
 
     steps, remainder = divmod(
         elapsed,
@@ -213,24 +170,16 @@ def generate_expected_reports(
     if remainder:
         steps += 1
 
-    expected_at = (
-        schedule.effective_from
-        + steps * interval
-    )
+    expected_at = schedule.effective_from + steps * interval
 
     reports = []
 
     while expected_at < upper:
-
         if expected_at > as_of:
             break
 
         if len(reports) >= maximum_slots:
-
-            raise ValueError(
-                "Reporting slot limit exceeded. "
-                "Process smaller historical windows."
-            )
+            raise ValueError("Reporting slot limit exceeded. Process smaller historical windows.")
 
         deadline = min(
             expected_at + grace,
@@ -241,18 +190,12 @@ def generate_expected_reports(
             ExpectedReport(
                 schedule_id=schedule.schedule_id,
                 zone_id=schedule.zone_id,
-                sensor_instance_id=(
-                    schedule.sensor_instance_id
-                ),
+                sensor_instance_id=(schedule.sensor_instance_id),
                 source_origin=schedule.source_origin,
-                operating_mode=(
-                    schedule.operating_mode
-                ),
+                operating_mode=(schedule.operating_mode),
                 expected_at=expected_at,
                 deadline_at=deadline,
-                interval_seconds=(
-                    schedule.interval_seconds
-                ),
+                interval_seconds=(schedule.interval_seconds),
             )
         )
 
@@ -274,15 +217,9 @@ def validate_schedule_segments(
     for previous, current in zip(
         ordered,
         ordered[1:],
+        strict=False,
     ):
-
-        if (
-            current.effective_from
-            < previous.effective_until
-        ):
-
+        if current.effective_from < previous.effective_until:
             raise ValueError(
-                "Overlapping reporting schedules: "
-                f"{previous.schedule_id}, "
-                f"{current.schedule_id}"
+                f"Overlapping reporting schedules: {previous.schedule_id}, {current.schedule_id}"
             )

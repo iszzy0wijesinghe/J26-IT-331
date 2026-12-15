@@ -1,4 +1,3 @@
-
 """Schedule-aware missingness analysis for GeoNex C3."""
 
 from collections.abc import Iterable
@@ -21,7 +20,6 @@ from components.c3_forecasting.timeline_builder import (
     SensorHistory,
 )
 from shared.enums import SourceOrigin
-
 
 MISSINGNESS_ENGINE_VERSION = "1.0.0"
 
@@ -66,62 +64,42 @@ class MissingnessResult:
         status: ReportingStatus,
     ) -> int:
 
-        return sum(
-            slot.status == status
-            for slot in self.slots
-        )
+        return sum(slot.status == status for slot in self.slots)
 
     @property
     def observed_count(self) -> int:
 
-        return self.count(
-            ReportingStatus.OBSERVED
-        )
+        return self.count(ReportingStatus.OBSERVED)
 
     @property
     def recovered_count(self) -> int:
 
-        return self.count(
-            ReportingStatus.RECOVERED
-        )
+        return self.count(ReportingStatus.RECOVERED)
 
     @property
     def degraded_count(self) -> int:
 
-        return self.count(
-            ReportingStatus.DEGRADED
-        )
+        return self.count(ReportingStatus.DEGRADED)
 
     @property
     def missing_count(self) -> int:
 
-        return self.count(
-            ReportingStatus.MISSING
-        )
+        return self.count(ReportingStatus.MISSING)
 
     @property
     def pending_count(self) -> int:
 
-        return self.count(
-            ReportingStatus.PENDING
-        )
+        return self.count(ReportingStatus.PENDING)
 
     @property
     def unknown_count(self) -> int:
 
-        return self.count(
-            ReportingStatus.UNKNOWN_SCHEDULE
-        )
+        return self.count(ReportingStatus.UNKNOWN_SCHEDULE)
 
     @property
     def evaluated_count(self) -> int:
 
-        return (
-            self.observed_count
-            + self.recovered_count
-            + self.degraded_count
-            + self.missing_count
-        )
+        return self.observed_count + self.recovered_count + self.degraded_count + self.missing_count
 
     @property
     def missing_fraction(self) -> float | None:
@@ -129,10 +107,7 @@ class MissingnessResult:
         if not self.evaluated_count:
             return None
 
-        return (
-            self.missing_count
-            / self.evaluated_count
-        )
+        return self.missing_count / self.evaluated_count
 
     @property
     def usable_fraction(self) -> float | None:
@@ -140,39 +115,24 @@ class MissingnessResult:
         if not self.evaluated_count:
             return None
 
-        return (
-            self.observed_count
-            + self.recovered_count
-        ) / self.evaluated_count
+        return (self.observed_count + self.recovered_count) / self.evaluated_count
 
     @property
     def unknown_schedule_seconds(self) -> float:
 
         return sum(
-            (
-                interval.end_at
-                - interval.start_at
-            ).total_seconds()
+            (interval.end_at - interval.start_at).total_seconds()
             for interval in self.coverage_intervals
-            if (
-                interval.status
-                == ReportingStatus.UNKNOWN_SCHEDULE
-            )
+            if (interval.status == ReportingStatus.UNKNOWN_SCHEDULE)
         )
 
     @property
     def expected_silence_seconds(self) -> float:
 
         return sum(
-            (
-                interval.end_at
-                - interval.start_at
-            ).total_seconds()
+            (interval.end_at - interval.start_at).total_seconds()
             for interval in self.coverage_intervals
-            if (
-                interval.status
-                == ReportingStatus.EXPECTED_SILENCE
-            )
+            if (interval.status == ReportingStatus.EXPECTED_SILENCE)
         )
 
     def to_features(
@@ -180,39 +140,17 @@ class MissingnessResult:
     ) -> dict[str, int | float | None]:
 
         return {
-            "reporting__expected_count": (
-                len(self.slots)
-            ),
-            "reporting__observed_count": (
-                self.observed_count
-            ),
-            "reporting__recovered_count": (
-                self.recovered_count
-            ),
-            "reporting__degraded_count": (
-                self.degraded_count
-            ),
-            "reporting__missing_count": (
-                self.missing_count
-            ),
-            "reporting__pending_count": (
-                self.pending_count
-            ),
-            "reporting__unknown_count": (
-                self.unknown_count
-            ),
-            "reporting__missing_fraction": (
-                self.missing_fraction
-            ),
-            "reporting__usable_fraction": (
-                self.usable_fraction
-            ),
-            "reporting__unknown_schedule_seconds": (
-                self.unknown_schedule_seconds
-            ),
-            "reporting__expected_silence_seconds": (
-                self.expected_silence_seconds
-            ),
+            "reporting__expected_count": (len(self.slots)),
+            "reporting__observed_count": (self.observed_count),
+            "reporting__recovered_count": (self.recovered_count),
+            "reporting__degraded_count": (self.degraded_count),
+            "reporting__missing_count": (self.missing_count),
+            "reporting__pending_count": (self.pending_count),
+            "reporting__unknown_count": (self.unknown_count),
+            "reporting__missing_fraction": (self.missing_fraction),
+            "reporting__usable_fraction": (self.usable_fraction),
+            "reporting__unknown_schedule_seconds": (self.unknown_schedule_seconds),
+            "reporting__expected_silence_seconds": (self.expected_silence_seconds),
         }
 
 
@@ -225,10 +163,7 @@ class MissingnessEngine:
     ) -> None:
 
         if maximum_slots <= 0:
-
-            raise ValueError(
-                "maximum_slots must be positive"
-            )
+            raise ValueError("maximum_slots must be positive")
 
         self.maximum_slots = maximum_slots
 
@@ -242,8 +177,7 @@ class MissingnessEngine:
             and not point.is_missing
             and not point.is_estimated
             and point.trust_label == "TRUSTED"
-            and point.credibility_label
-            in {"CLEAN", "VALID_EVENT"}
+            and point.credibility_label in {"CLEAN", "VALID_EVENT"}
         )
 
     @staticmethod
@@ -258,7 +192,6 @@ class MissingnessEngine:
         cursor = start_time
 
         for schedule in schedules:
-
             start = max(
                 start_time,
                 schedule.effective_from,
@@ -273,40 +206,31 @@ class MissingnessEngine:
                 continue
 
             if cursor < start:
-
                 intervals.append(
                     CoverageInterval(
                         start_at=cursor,
                         end_at=start,
-                        status=(
-                            ReportingStatus.UNKNOWN_SCHEDULE
-                        ),
+                        status=(ReportingStatus.UNKNOWN_SCHEDULE),
                     )
                 )
 
             if schedule.is_silent:
-
                 intervals.append(
                     CoverageInterval(
                         start_at=start,
                         end_at=end,
-                        status=(
-                            ReportingStatus.EXPECTED_SILENCE
-                        ),
+                        status=(ReportingStatus.EXPECTED_SILENCE),
                     )
                 )
 
             cursor = max(cursor, end)
 
         if cursor < end_time:
-
             intervals.append(
                 CoverageInterval(
                     start_at=cursor,
                     end_at=end_time,
-                    status=(
-                        ReportingStatus.UNKNOWN_SCHEDULE
-                    ),
+                    status=(ReportingStatus.UNKNOWN_SCHEDULE),
                 )
             )
 
@@ -334,17 +258,10 @@ class MissingnessEngine:
         validate_timestamp(as_of, "as_of")
 
         if start_time >= end_time:
-
-            raise ValueError(
-                "Start time must precede end time"
-            )
+            raise ValueError("Start time must precede end time")
 
         if end_time > as_of:
-
-            raise ValueError(
-                "Historical evaluation cannot end "
-                "after as_of"
-            )
+            raise ValueError("Historical evaluation cannot end after as_of")
 
         selected_schedules = tuple(
             sorted(
@@ -352,32 +269,23 @@ class MissingnessEngine:
                     schedule
                     for schedule in schedules
                     if (
-                        schedule.zone_id
-                        == history.zone_id
-                        and schedule.sensor_instance_id
-                        == history.sensor_instance_id
-                        and schedule.source_origin
-                        == history.source_origin
-                        and schedule.available_at
-                        <= as_of
-                        and schedule.effective_from
-                        < end_time
-                        and schedule.effective_until
-                        > start_time
+                        schedule.zone_id == history.zone_id
+                        and schedule.sensor_instance_id == history.sensor_instance_id
+                        and schedule.source_origin == history.source_origin
+                        and schedule.available_at <= as_of
+                        and schedule.effective_from < end_time
+                        and schedule.effective_until > start_time
                     )
                 ),
                 key=lambda item: item.effective_from,
             )
         )
 
-        validate_schedule_segments(
-            selected_schedules
-        )
+        validate_schedule_segments(selected_schedules)
 
         expected_reports = []
 
         for schedule in selected_schedules:
-
             reports = generate_expected_reports(
                 schedule,
                 start_time=start_time,
@@ -388,14 +296,8 @@ class MissingnessEngine:
 
             expected_reports.extend(reports)
 
-            if (
-                len(expected_reports)
-                > self.maximum_slots
-            ):
-
-                raise ValueError(
-                    "Total reporting slot limit exceeded"
-                )
+            if len(expected_reports) > self.maximum_slots:
+                raise ValueError("Total reporting slot limit exceeded")
 
         points = sorted(
             (
@@ -403,13 +305,9 @@ class MissingnessEngine:
                 for point in history.points
                 if (
                     point.zone_id == history.zone_id
-                    and point.sensor_instance_id
-                    == history.sensor_instance_id
-                    and point.source_origin
-                    == history.source_origin
-                    and start_time
-                    <= point.observed_at
-                    < end_time
+                    and point.sensor_instance_id == history.sensor_instance_id
+                    and point.source_origin == history.source_origin
+                    and start_time <= point.observed_at < end_time
                     and point.observed_at <= as_of
                     and point.available_at <= as_of
                     and point.stored_at <= as_of
@@ -428,13 +326,9 @@ class MissingnessEngine:
         point_index = 0
 
         for report in expected_reports:
-
             while (
-                point_index < len(points)
-                and points[point_index].observed_at
-                < report.expected_at
+                point_index < len(points) and points[point_index].observed_at < report.expected_at
             ):
-
                 point_index += 1
 
             candidates = []
@@ -442,137 +336,82 @@ class MissingnessEngine:
             candidate_index = point_index
 
             while candidate_index < len(points):
-
                 point = points[candidate_index]
 
-                if (
-                    point.observed_at
-                    > report.deadline_at
-                ):
+                if point.observed_at > report.deadline_at:
                     break
 
                 if (
-                    point.observed_at
-                    == report.deadline_at
-                    and report.deadline_at
-                    != report.expected_at
+                    point.observed_at == report.deadline_at
+                    and report.deadline_at != report.expected_at
                     and any(
-                        schedule.schedule_id
-                        == report.schedule_id
-                        and schedule.effective_until
-                        == report.deadline_at
-                        for schedule
-                        in selected_schedules
+                        schedule.schedule_id == report.schedule_id
+                        and schedule.effective_until == report.deadline_at
+                        for schedule in selected_schedules
                     )
                 ):
                     break
 
                 if point.event_id not in matched_ids:
-
                     candidates.append(point)
 
                 candidate_index += 1
 
             point_index = candidate_index
 
-            matched_ids.update(
-                point.event_id
-                for point in candidates
-            )
+            matched_ids.update(point.event_id for point in candidates)
 
-            eligible = [
-                point
-                for point in candidates
-                if self._eligible(point)
-            ]
+            eligible = [point for point in candidates if self._eligible(point)]
 
             selected = None
 
             if len(eligible) == 1:
-
                 selected = eligible[0]
 
                 if (
-                    selected.recovery_provenance
-                    == "BACKUP"
-                    and selected.c2_recovery_event_id
-                    is not None
+                    selected.recovery_provenance == "BACKUP"
+                    and selected.c2_recovery_event_id is not None
                 ):
+                    status = ReportingStatus.RECOVERED
 
-                    status = (
-                        ReportingStatus.RECOVERED
-                    )
-
-                elif (
-                    selected.recovery_provenance
-                    == "DIRECT"
-                ):
-
-                    status = (
-                        ReportingStatus.OBSERVED
-                    )
+                elif selected.recovery_provenance == "DIRECT":
+                    status = ReportingStatus.OBSERVED
 
                 else:
-
                     selected = None
 
-                    status = (
-                        ReportingStatus.DEGRADED
-                    )
+                    status = ReportingStatus.DEGRADED
 
             elif len(eligible) > 1:
-
                 # Do not guess which measurement belongs
                 # to the expected reporting slot.
                 status = ReportingStatus.DEGRADED
 
             elif candidates:
-
                 status = ReportingStatus.DEGRADED
 
             elif as_of < report.deadline_at:
-
                 status = ReportingStatus.PENDING
 
             elif not evidence_complete:
-
-                status = (
-                    ReportingStatus.UNKNOWN_SCHEDULE
-                )
+                status = ReportingStatus.UNKNOWN_SCHEDULE
 
             elif report.deadline_at >= end_time:
-
                 # The query window does not cover
                 # the full allowed reporting window.
                 status = ReportingStatus.PENDING
 
             else:
-
                 status = ReportingStatus.MISSING
 
             results.append(
                 ReportingSlotResult(
                     report=report,
                     status=status,
-                    matched_event_ids=tuple(
-                        point.event_id
-                        for point in candidates
-                    ),
-                    selected_event_id=(
-                        selected.event_id
-                        if selected is not None
-                        else None
-                    ),
-                    value=(
-                        selected.value
-                        if selected is not None
-                        else None
-                    ),
-                    unit=(
-                        selected.unit
-                        if selected is not None
-                        else None
-                    ),
+                    matched_event_ids=tuple(point.event_id for point in candidates),
+                    selected_event_id=(selected.event_id if selected is not None else None),
+                    value=(selected.value if selected is not None else None),
+                    unit=(selected.unit if selected is not None else None),
                 )
             )
 
@@ -582,17 +421,11 @@ class MissingnessEngine:
             end_time,
         )
 
-        unmatched = tuple(
-            point.event_id
-            for point in points
-            if point.event_id not in matched_ids
-        )
+        unmatched = tuple(point.event_id for point in points if point.event_id not in matched_ids)
 
         return MissingnessResult(
             zone_id=history.zone_id,
-            sensor_instance_id=(
-                history.sensor_instance_id
-            ),
+            sensor_instance_id=(history.sensor_instance_id),
             source_origin=history.source_origin,
             as_of=as_of,
             slots=tuple(results),

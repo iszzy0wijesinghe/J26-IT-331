@@ -1,4 +1,3 @@
-
 """Tests for GeoNex C3 schedule-aware missingness."""
 
 from dataclasses import replace
@@ -20,9 +19,12 @@ from components.c3_forecasting.timeline_builder import (
 )
 from shared.enums import SourceOrigin
 
-
 START = datetime(
-    2026, 12, 15, 8, 0,
+    2026,
+    12,
+    15,
+    8,
+    0,
     tzinfo=UTC,
 )
 
@@ -50,18 +52,9 @@ def make_schedule(
         zone_id=zone,
         sensor_instance_id=sensor,
         source_origin=source,
-        effective_from=(
-            START
-            + timedelta(minutes=start_minute)
-        ),
-        effective_until=(
-            START
-            + timedelta(minutes=end_minute)
-        ),
-        available_at=(
-            START
-            + timedelta(minutes=available_minute)
-        ),
+        effective_from=(START + timedelta(minutes=start_minute)),
+        effective_until=(START + timedelta(minutes=end_minute)),
+        available_at=(START + timedelta(minutes=available_minute)),
         operating_mode=mode,
         interval_seconds=interval,
         grace_seconds=grace,
@@ -83,27 +76,14 @@ def make_point(
     persistence_delay=5,
 ):
 
-    observed_at = (
-        START
-        + timedelta(
-            minutes=minute,
-            seconds=second,
-        )
+    observed_at = START + timedelta(
+        minutes=minute,
+        seconds=second,
     )
 
-    available_at = (
-        observed_at
-        + timedelta(
-            seconds=availability_delay
-        )
-    )
+    available_at = observed_at + timedelta(seconds=availability_delay)
 
-    stored_at = (
-        available_at
-        + timedelta(
-            seconds=persistence_delay
-        )
-    )
+    stored_at = available_at + timedelta(seconds=persistence_delay)
 
     return HistoricalPoint(
         event_id=f"G:{number}",
@@ -127,11 +107,7 @@ def make_point(
         source_origin=SOURCE,
         c4_assessment_id=f"C4:{number}",
         c1_assessment_id=f"C1:{number}",
-        c2_recovery_event_id=(
-            f"C2:{number}"
-            if recovery == "BACKUP"
-            else None
-        ),
+        c2_recovery_event_id=(f"C2:{number}" if recovery == "BACKUP" else None),
     )
 
 
@@ -156,11 +132,7 @@ def evaluate(
 
     return MissingnessEngine().evaluate(
         make_history(*points),
-        (
-            [make_schedule()]
-            if schedules is None
-            else schedules
-        ),
+        ([make_schedule()] if schedules is None else schedules),
         start_time=START,
         end_time=end_time,
         as_of=as_of,
@@ -181,9 +153,7 @@ def test_generate_expected_reports():
 
     assert reports[0].expected_at == START
 
-    assert reports[1].expected_at == (
-        START + timedelta(minutes=10)
-    )
+    assert reports[1].expected_at == (START + timedelta(minutes=10))
 
 
 def test_dynamic_reporting_intervals():
@@ -201,19 +171,13 @@ def test_dynamic_reporting_intervals():
         ),
     ]
 
-    result = evaluate(
-        schedules=schedules
-    )
+    result = evaluate(schedules=schedules)
 
     assert len(result.slots) == 5
 
-    assert result.slots[0].report.operating_mode == (
-        "TEST_NORMAL"
-    )
+    assert result.slots[0].report.operating_mode == ("TEST_NORMAL")
 
-    assert result.slots[-1].report.operating_mode == (
-        "TEST_RISK"
-    )
+    assert result.slots[-1].report.operating_mode == ("TEST_RISK")
 
 
 def test_all_observed():
@@ -252,9 +216,7 @@ def test_partial_missingness():
     assert result.observed_count == 2
     assert result.missing_count == 1
 
-    assert result.missing_fraction == (
-        pytest.approx(1 / 3)
-    )
+    assert result.missing_fraction == (pytest.approx(1 / 3))
 
 
 def test_backup_recovery():
@@ -272,10 +234,7 @@ def test_backup_recovery():
     assert result.recovered_count == 1
     assert result.observed_count == 0
 
-    assert (
-        result.slots[0].status
-        == ReportingStatus.RECOVERED
-    )
+    assert result.slots[0].status == ReportingStatus.RECOVERED
 
 
 def test_backup_without_recovery_reference():
@@ -377,24 +336,16 @@ def test_grace_period():
 
 def test_outside_reporting_window():
 
-    result = evaluate(
-        points=[
-            make_point(1, 2)
-        ]
-    )
+    result = evaluate(points=[make_point(1, 2)])
 
     assert result.observed_count == 0
 
-    assert result.unmatched_event_ids == (
-        "G:1",
-    )
+    assert result.unmatched_event_ids == ("G:1",)
 
 
 def test_pending_report():
 
-    current = (
-        START + timedelta(seconds=30)
-    )
+    current = START + timedelta(seconds=30)
 
     result = evaluate(
         end_time=current,
@@ -424,16 +375,11 @@ def test_future_schedule_excluded():
         available_minute=60,
     )
 
-    result = evaluate(
-        schedules=[schedule]
-    )
+    result = evaluate(schedules=[schedule])
 
     assert result.slots == ()
 
-    assert (
-        result.unknown_schedule_seconds
-        == 1800.0
-    )
+    assert result.unknown_schedule_seconds == 1800.0
 
 
 def test_expected_silence():
@@ -443,17 +389,12 @@ def test_expected_silence():
         grace=0,
     )
 
-    result = evaluate(
-        schedules=[schedule]
-    )
+    result = evaluate(schedules=[schedule])
 
     assert result.slots == ()
     assert result.missing_count == 0
 
-    assert (
-        result.expected_silence_seconds
-        == 1800.0
-    )
+    assert result.expected_silence_seconds == 1800.0
 
 
 def test_unknown_schedule():
@@ -464,10 +405,7 @@ def test_unknown_schedule():
 
     assert result.missing_count == 0
 
-    assert (
-        result.unknown_schedule_seconds
-        == 1800.0
-    )
+    assert result.unknown_schedule_seconds == 1800.0
 
 
 def test_schedule_gap():
@@ -476,14 +414,9 @@ def test_schedule_gap():
         start_minute=10,
     )
 
-    result = evaluate(
-        schedules=[schedule]
-    )
+    result = evaluate(schedules=[schedule])
 
-    assert (
-        result.unknown_schedule_seconds
-        == 600.0
-    )
+    assert result.unknown_schedule_seconds == 600.0
 
     assert len(result.slots) == 2
 
@@ -499,50 +432,33 @@ def test_overlapping_schedules():
     ]
 
     with pytest.raises(ValueError):
-
         evaluate(schedules=schedules)
 
 
 def test_wrong_zone_schedule():
 
-    result = evaluate(
-        schedules=[
-            make_schedule(zone="Z02")
-        ]
-    )
+    result = evaluate(schedules=[make_schedule(zone="Z02")])
 
     assert result.slots == ()
 
 
 def test_wrong_sensor_schedule():
 
-    result = evaluate(
-        schedules=[
-            make_schedule(sensor="OTHER")
-        ]
-    )
+    result = evaluate(schedules=[make_schedule(sensor="OTHER")])
 
     assert result.slots == ()
 
 
 def test_wrong_source_schedule():
 
-    result = evaluate(
-        schedules=[
-            make_schedule(
-                source=SourceOrigin.SYNTHETIC
-            )
-        ]
-    )
+    result = evaluate(schedules=[make_schedule(source=SourceOrigin.SYNTHETIC)])
 
     assert result.slots == ()
 
 
 def test_incomplete_query_not_marked_missing():
 
-    result = evaluate(
-        evidence_complete=False
-    )
+    result = evaluate(evidence_complete=False)
 
     assert result.missing_count == 0
 
@@ -582,34 +498,24 @@ def test_feature_generation():
 
     features = result.to_features()
 
-    assert features[
-        "reporting__expected_count"
-    ] == 3
+    assert features["reporting__expected_count"] == 3
 
-    assert features[
-        "reporting__observed_count"
-    ] == 1
+    assert features["reporting__observed_count"] == 1
 
-    assert features[
-        "reporting__recovered_count"
-    ] == 1
+    assert features["reporting__recovered_count"] == 1
 
-    assert features[
-        "reporting__missing_count"
-    ] == 1
+    assert features["reporting__missing_count"] == 1
 
 
 def test_invalid_interval():
 
     with pytest.raises(ValueError):
-
         make_schedule(interval=0)
 
 
 def test_invalid_grace_period():
 
     with pytest.raises(ValueError):
-
         make_schedule(
             interval=60,
             grace=60,
@@ -619,10 +525,7 @@ def test_invalid_grace_period():
 def test_reporting_slot_limit():
 
     with pytest.raises(ValueError):
-
-        MissingnessEngine(
-            maximum_slots=2
-        ).evaluate(
+        MissingnessEngine(maximum_slots=2).evaluate(
             make_history(),
             [make_schedule()],
             start_time=START,
@@ -648,23 +551,14 @@ def test_schedule_change_boundary():
     ]
 
     result = evaluate(
-        points=[
-            make_point(1, 10)
-        ],
+        points=[make_point(1, 10)],
         schedules=schedules,
     )
 
     assert result.observed_count == 1
 
-    matched = [
-        slot
-        for slot in result.slots
-        if slot.selected_event_id == "G:1"
-    ]
+    matched = [slot for slot in result.slots if slot.selected_event_id == "G:1"]
 
     assert len(matched) == 1
 
-    assert (
-        matched[0].report.schedule_id
-        == "SCHEDULE-002"
-    )
+    assert matched[0].report.schedule_id == "SCHEDULE-002"

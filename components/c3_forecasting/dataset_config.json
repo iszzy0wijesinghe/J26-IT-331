@@ -1,0 +1,21 @@
+{
+    "dataset_version": "1.0.0",
+    "lookback_seconds": 604800,
+    "origin_stride_seconds": 900,
+    "candidate_horizons_seconds": [
+        300,
+        900,
+        1800,
+        3600,
+        10800,
+        21600,
+        43200,
+        86400
+    ],
+    "minimum_eligible_history_points": 3,
+    "maximum_origins": 10000,
+    "maximum_examples": 100000,
+    "include_zone_features": true,
+    "include_missingness_features": true,
+    "include_backup_targets": false
+}
