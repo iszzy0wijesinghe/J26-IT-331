@@ -1,4 +1,3 @@
-
 """Tests for GeoNex C3 cross-sensor features."""
 
 from dataclasses import replace
@@ -25,9 +24,12 @@ from components.c3_forecasting.sensor_registry import (
 )
 from shared.enums import SourceOrigin
 
-
 ORIGIN = datetime(
-    2026, 12, 15, 10, 0,
+    2026,
+    12,
+    15,
+    10,
+    0,
     tzinfo=UTC,
 )
 
@@ -64,32 +66,27 @@ def make_registry():
             "soil_moisture",
             "fraction",
         ),
-
         make_sensor(
             "SM-002",
             "soil_moisture",
             "fraction",
         ),
-
         make_sensor(
             "RAIN-001",
             "rainfall_intensity",
             "mm/h",
         ),
-
         make_sensor(
             "TILT-001",
             "tilt",
             "deg",
         ),
-
         make_sensor(
             "SM-BACKUP",
             "soil_moisture",
             "fraction",
             backup_for="SM-001",
         ),
-
         make_sensor(
             "SM-001",
             "soil_moisture",
@@ -98,11 +95,7 @@ def make_registry():
         ),
     ]
 
-    return SensorRegistry(
-        SensorRegistryConfig.model_validate(
-            data
-        )
-    )
+    return SensorRegistry(SensorRegistryConfig.model_validate(data))
 
 
 def make_row(
@@ -120,34 +113,20 @@ def make_row(
 
     return FeatureRow(
         zone_id=zone,
-
         sensor_instance_id=sensor_id,
-
         family=family,
-
         canonical_unit=unit,
-
         source_origin=origin,
-
         forecast_origin=forecast_origin,
-
         feature_version="1.0.0",
-
         registry_version="1.0.0",
-
         calibration_version="test-v1",
-
         features={
             "latest_value": value,
-
             "latest_value_age_seconds": age,
-
             "latest_evidence_missing": missing,
         },
-
-        input_event_ids=(
-            f"G:{zone}:{sensor_id}",
-        ),
+        input_event_ids=(f"G:{zone}:{sensor_id}",),
     )
 
 
@@ -165,12 +144,10 @@ def sample_rows():
 
     return [
         make_row(),
-
         make_row(
             sensor_id="SM-002",
             value=0.75,
         ),
-
         make_row(
             sensor_id="RAIN-001",
             family="rainfall_intensity",
@@ -191,10 +168,7 @@ def test_default_configuration():
 
 def test_duplicate_family_pair():
 
-    data = (
-        load_cross_sensor_config()
-        .model_dump()
-    )
+    data = load_cross_sensor_config().model_dump()
 
     data["family_pairs"] = [
         ["tilt", "soil_moisture"],
@@ -202,23 +176,18 @@ def test_duplicate_family_pair():
     ]
 
     with pytest.raises(ValidationError):
-
         CrossSensorConfig.model_validate(data)
 
 
 def test_self_pair_rejected():
 
-    data = (
-        load_cross_sensor_config()
-        .model_dump()
-    )
+    data = load_cross_sensor_config().model_dump()
 
     data["family_pairs"] = [
         ["tilt", "tilt"],
     ]
 
     with pytest.raises(ValidationError):
-
         CrossSensorConfig.model_validate(data)
 
 
@@ -235,36 +204,28 @@ def test_family_mean():
 
     result = transform(sample_rows())
 
-    assert result.rows[0].features[
-        "soil_moisture__mean"
-    ] == pytest.approx(0.70)
+    assert result.rows[0].features["soil_moisture__mean"] == pytest.approx(0.70)
 
 
 def test_family_minimum():
 
     result = transform(sample_rows())
 
-    assert result.rows[0].features[
-        "soil_moisture__min"
-    ] == pytest.approx(0.65)
+    assert result.rows[0].features["soil_moisture__min"] == pytest.approx(0.65)
 
 
 def test_family_maximum():
 
     result = transform(sample_rows())
 
-    assert result.rows[0].features[
-        "soil_moisture__max"
-    ] == pytest.approx(0.75)
+    assert result.rows[0].features["soil_moisture__max"] == pytest.approx(0.75)
 
 
 def test_family_standard_deviation():
 
     result = transform(sample_rows())
 
-    assert result.rows[0].features[
-        "soil_moisture__std"
-    ] == pytest.approx(0.05)
+    assert result.rows[0].features["soil_moisture__std"] == pytest.approx(0.05)
 
 
 def test_sensor_coverage():
@@ -273,17 +234,11 @@ def test_sensor_coverage():
 
     features = result.rows[0].features
 
-    assert features[
-        "zone__registered_sensor_count"
-    ] == 4
+    assert features["zone__registered_sensor_count"] == 4
 
-    assert features[
-        "zone__eligible_sensor_count"
-    ] == 3
+    assert features["zone__eligible_sensor_count"] == 3
 
-    assert features[
-        "zone__eligible_sensor_fraction"
-    ] == pytest.approx(0.75)
+    assert features["zone__eligible_sensor_fraction"] == pytest.approx(0.75)
 
 
 def test_missing_family_is_not_zero():
@@ -303,17 +258,11 @@ def test_valid_pair():
 
     features = result.rows[0].features
 
-    prefix = (
-        "rainfall_intensity__x__soil_moisture"
-    )
+    prefix = "rainfall_intensity__x__soil_moisture"
 
-    assert features[
-        f"{prefix}__available"
-    ] == 1
+    assert features[f"{prefix}__available"] == 1
 
-    assert features[
-        f"{prefix}__interaction"
-    ] == pytest.approx(17.5)
+    assert features[f"{prefix}__interaction"] == pytest.approx(17.5)
 
 
 def test_stale_measurement_excluded():
@@ -328,13 +277,9 @@ def test_stale_measurement_excluded():
 
     features = result.rows[0].features
 
-    assert features[
-        "soil_moisture__mean"
-    ] is None
+    assert features["soil_moisture__mean"] is None
 
-    assert features[
-        "soil_moisture__eligible_count"
-    ] == 0
+    assert features["soil_moisture__eligible_count"] == 0
 
 
 def test_zero_measurement_is_valid():
@@ -347,9 +292,7 @@ def test_zero_measurement_is_valid():
         ]
     )
 
-    assert result.rows[0].features[
-        "soil_moisture__mean"
-    ] == 0.0
+    assert result.rows[0].features["soil_moisture__mean"] == 0.0
 
 
 def test_latest_degraded_evidence_excluded():
@@ -363,16 +306,13 @@ def test_latest_degraded_evidence_excluded():
         ]
     )
 
-    assert result.rows[0].features[
-        "soil_moisture__mean"
-    ] is None
+    assert result.rows[0].features["soil_moisture__mean"] is None
 
 
 def test_pair_time_alignment():
 
     rows = [
         make_row(age=1200),
-
         make_row(
             sensor_id="RAIN-001",
             family="rainfall_intensity",
@@ -384,26 +324,19 @@ def test_pair_time_alignment():
 
     result = transform(rows)
 
-    prefix = (
-        "rainfall_intensity__x__soil_moisture"
-    )
+    prefix = "rainfall_intensity__x__soil_moisture"
 
     features = result.rows[0].features
 
-    assert features[
-        f"{prefix}__available"
-    ] == 0
+    assert features[f"{prefix}__available"] == 0
 
-    assert features[
-        f"{prefix}__interaction"
-    ] is None
+    assert features[f"{prefix}__interaction"] is None
 
 
 def test_source_origin_separation():
 
     rows = [
         make_row(),
-
         make_row(
             origin=SourceOrigin.SYNTHETIC,
             value=0.95,
@@ -419,7 +352,6 @@ def test_zone_separation():
 
     rows = [
         make_row(),
-
         make_row(
             zone="Z02",
             value=0.85,
@@ -430,11 +362,7 @@ def test_zone_separation():
 
     assert result.total_rows == 2
 
-    values = {
-        row.zone_id:
-            row.features["soil_moisture__mean"]
-        for row in result.rows
-    }
+    values = {row.zone_id: row.features["soil_moisture__mean"] for row in result.rows}
 
     assert values["Z01"] == pytest.approx(0.65)
 
@@ -445,13 +373,7 @@ def test_forecast_origin_separation():
 
     rows = [
         make_row(),
-
-        make_row(
-            forecast_origin=(
-                ORIGIN
-                + timedelta(hours=1)
-            )
-        ),
+        make_row(forecast_origin=(ORIGIN + timedelta(hours=1))),
     ]
 
     result = transform(rows)
@@ -463,7 +385,6 @@ def test_backup_excluded_by_default():
 
     rows = [
         make_row(),
-
         make_row(
             sensor_id="SM-BACKUP",
             value=0.99,
@@ -472,27 +393,19 @@ def test_backup_excluded_by_default():
 
     result = transform(rows)
 
-    assert result.rows[0].features[
-        "soil_moisture__mean"
-    ] == pytest.approx(0.65)
+    assert result.rows[0].features["soil_moisture__mean"] == pytest.approx(0.65)
 
 
 def test_backup_can_be_enabled():
 
-    data = (
-        load_cross_sensor_config()
-        .model_dump()
-    )
+    data = load_cross_sensor_config().model_dump()
 
     data["include_backup_sensors"] = True
 
-    config = CrossSensorConfig.model_validate(
-        data
-    )
+    config = CrossSensorConfig.model_validate(data)
 
     rows = [
         make_row(),
-
         make_row(
             sensor_id="SM-BACKUP",
             value=0.85,
@@ -504,9 +417,7 @@ def test_backup_can_be_enabled():
         config=config,
     )
 
-    assert result.rows[0].features[
-        "soil_moisture__mean"
-    ] == pytest.approx(0.75)
+    assert result.rows[0].features["soil_moisture__mean"] == pytest.approx(0.75)
 
 
 def test_unknown_sensor_reported():
@@ -521,9 +432,7 @@ def test_unknown_sensor_reported():
 
     assert result.total_issues == 1
 
-    assert result.rows[0].features[
-        "zone__eligible_sensor_count"
-    ] == 0
+    assert result.rows[0].features["zone__eligible_sensor_count"] == 0
 
 
 def test_wrong_unit_rejected():
@@ -556,22 +465,17 @@ def test_duplicate_sensor_rows_rejected():
 
     row = make_row()
 
-    result = transform(
-        [row, row]
-    )
+    result = transform([row, row])
 
     assert result.total_issues == 1
 
-    assert result.rows[0].features[
-        "soil_moisture__mean"
-    ] is None
+    assert result.rows[0].features["soil_moisture__mean"] is None
 
 
 def test_mixed_feature_versions_rejected():
 
     rows = [
         make_row(),
-
         replace(
             make_row(
                 sensor_id="SM-002",
@@ -581,7 +485,6 @@ def test_mixed_feature_versions_rejected():
     ]
 
     with pytest.raises(ValueError):
-
         transform(rows)
 
 
@@ -593,7 +496,6 @@ def test_registry_version_mismatch():
     )
 
     with pytest.raises(ValueError):
-
         transform([row])
 
 
@@ -611,51 +513,34 @@ def test_calibration_mismatch():
 
 def test_minimum_sensor_requirement():
 
-    data = (
-        load_cross_sensor_config()
-        .model_dump()
-    )
+    data = load_cross_sensor_config().model_dump()
 
-    data[
-        "minimum_eligible_sensors_per_family"
-    ] = 2
+    data["minimum_eligible_sensors_per_family"] = 2
 
-    config = CrossSensorConfig.model_validate(
-        data
-    )
+    config = CrossSensorConfig.model_validate(data)
 
     result = transform(
         [make_row()],
         config=config,
     )
 
-    assert result.rows[0].features[
-        "soil_moisture__mean"
-    ] is None
+    assert result.rows[0].features["soil_moisture__mean"] is None
 
 
 def test_disable_pair_features():
 
-    data = (
-        load_cross_sensor_config()
-        .model_dump()
-    )
+    data = load_cross_sensor_config().model_dump()
 
     data["include_pair_features"] = False
 
-    config = CrossSensorConfig.model_validate(
-        data
-    )
+    config = CrossSensorConfig.model_validate(data)
 
     result = transform(
         sample_rows(),
         config=config,
     )
 
-    assert not any(
-        "__x__" in key
-        for key in result.rows[0].features
-    )
+    assert not any("__x__" in key for key in result.rows[0].features)
 
 
 def test_provenance_preserved():

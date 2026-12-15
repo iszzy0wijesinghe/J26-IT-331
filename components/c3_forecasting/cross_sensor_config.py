@@ -1,4 +1,3 @@
-
 """Configuration for GeoNex C3 cross-sensor features."""
 
 import json
@@ -12,11 +11,7 @@ from pydantic import (
     field_validator,
 )
 
-
-DEFAULT_CROSS_SENSOR_CONFIG_PATH = (
-    Path(__file__).resolve().parent
-    / "cross_sensor_config.json"
-)
+DEFAULT_CROSS_SENSOR_CONFIG_PATH = Path(__file__).resolve().parent / "cross_sensor_config.json"
 
 
 class CrossSensorConfig(BaseModel):
@@ -27,9 +22,7 @@ class CrossSensorConfig(BaseModel):
         frozen=True,
     )
 
-    cross_sensor_version: str = Field(
-        min_length=1
-    )
+    cross_sensor_version: str = Field(min_length=1)
 
     maximum_latest_age_seconds: int = Field(
         default=3600,
@@ -67,33 +60,20 @@ class CrossSensorConfig(BaseModel):
         seen = set()
 
         for left, right in pairs:
-
             for family in (left, right):
-
                 if not re.fullmatch(
                     r"[a-z][a-z0-9_]*",
                     family,
                 ):
-
-                    raise ValueError(
-                        f"Invalid family name: {family}"
-                    )
+                    raise ValueError(f"Invalid family name: {family}")
 
             if left == right:
+                raise ValueError("A family cannot be paired with itself")
 
-                raise ValueError(
-                    "A family cannot be paired with itself"
-                )
-
-            key = tuple(
-                sorted((left, right))
-            )
+            key = tuple(sorted((left, right)))
 
             if key in seen:
-
-                raise ValueError(
-                    f"Duplicate family pair: {key}"
-                )
+                raise ValueError(f"Duplicate family pair: {key}")
 
             seen.add(key)
 
@@ -105,26 +85,15 @@ def load_cross_sensor_config(
 ) -> CrossSensorConfig:
     """Load cross-sensor configuration."""
 
-    config_path = (
-        Path(path)
-        if path is not None
-        else DEFAULT_CROSS_SENSOR_CONFIG_PATH
-    )
+    config_path = Path(path) if path is not None else DEFAULT_CROSS_SENSOR_CONFIG_PATH
 
     if not config_path.is_file():
-
-        raise FileNotFoundError(
-            f"Cross-sensor configuration not found: "
-            f"{config_path}"
-        )
+        raise FileNotFoundError(f"Cross-sensor configuration not found: {config_path}")
 
     with config_path.open(
         "r",
         encoding="utf-8",
     ) as file:
-
         data = json.load(file)
 
-    return CrossSensorConfig.model_validate(
-        data
-    )
+    return CrossSensorConfig.model_validate(data)
