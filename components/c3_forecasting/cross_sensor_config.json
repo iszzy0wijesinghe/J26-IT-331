@@ -1,0 +1,20 @@
+
+{
+    "cross_sensor_version": "1.0.0",
+    "maximum_latest_age_seconds": 3600,
+    "maximum_pair_time_difference_seconds": 900,
+    "minimum_eligible_sensors_per_family": 1,
+    "include_backup_sensors": false,
+    "include_family_statistics": true,
+    "include_pair_features": true,
+    "family_pairs": [
+        ["rainfall_amount", "soil_moisture"],
+        ["rainfall_intensity", "soil_moisture"],
+        ["rainfall_amount", "tilt"],
+        ["rainfall_intensity", "tilt"],
+        ["soil_moisture", "tilt"],
+        ["soil_moisture", "vibration"],
+        ["tilt", "vibration"],
+        ["temperature", "humidity"]
+    ]
+}

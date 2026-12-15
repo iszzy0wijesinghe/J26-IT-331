@@ -1,4 +1,3 @@
-
 """Tests for GeoNex C3 environmental feature engineering."""
 
 from datetime import UTC, datetime, timedelta
@@ -28,9 +27,12 @@ from components.c3_forecasting.timeline_builder import (
 )
 from shared.enums import SourceOrigin
 
-
 ORIGIN = datetime(
-    2026, 12, 15, 10, 0,
+    2026,
+    12,
+    15,
+    10,
+    0,
     tzinfo=UTC,
 )
 
@@ -63,9 +65,7 @@ def make_registry(
         else []
     )
 
-    return SensorRegistry(
-        SensorRegistryConfig.model_validate(data)
-    )
+    return SensorRegistry(SensorRegistryConfig.model_validate(data))
 
 
 def make_record(
@@ -78,20 +78,11 @@ def make_record(
     source=SOURCE,
 ):
 
-    observed_at = (
-        ORIGIN
-        + timedelta(minutes=minute_offset)
-    )
+    observed_at = ORIGIN + timedelta(minutes=minute_offset)
 
-    available_at = (
-        observed_at
-        + timedelta(seconds=5)
-    )
+    available_at = observed_at + timedelta(seconds=5)
 
-    stored_at = (
-        available_at
-        + timedelta(seconds=5)
-    )
+    stored_at = available_at + timedelta(seconds=5)
 
     row = {
         "event_id": f"G:feature-{number}",
@@ -106,16 +97,10 @@ def make_record(
         "stored_at": stored_at,
         "occurred_at": available_at,
         "payload": {
-            "golden_observation_id": (
-                f"feature-{number}"
-            ),
+            "golden_observation_id": (f"feature-{number}"),
             "sensor_instance_id": "SENSOR-001",
-            "observed_at": (
-                observed_at.isoformat()
-            ),
-            "available_at": (
-                available_at.isoformat()
-            ),
+            "observed_at": (observed_at.isoformat()),
+            "available_at": (available_at.isoformat()),
             "value": value,
             "unit": unit,
             "recovery_provenance": "DIRECT",
@@ -143,19 +128,11 @@ def transform(
     timeline = HistoricalTimelineBuilder().build(
         records,
         forecast_origin=ORIGIN,
-        source_origins=(
-            [SOURCE]
-            if origins is None
-            else origins
-        ),
+        source_origins=([SOURCE] if origins is None else origins),
     )
 
     engineer = EnvironmentalFeatureEngineer(
-        registry=(
-            registry
-            if registry is not None
-            else make_registry()
-        ),
+        registry=(registry if registry is not None else make_registry()),
         config=config,
     )
 
@@ -177,9 +154,7 @@ def test_default_feature_config():
 
     assert config.feature_version == "1.0.0"
 
-    assert len(
-        config.rolling_windows_seconds
-    ) == 10
+    assert len(config.rolling_windows_seconds) == 10
 
 
 def test_invalid_window():
@@ -189,7 +164,6 @@ def test_invalid_window():
     data["rolling_windows_seconds"] = [0, 300]
 
     with pytest.raises(ValidationError):
-
         FeatureConfig.model_validate(data)
 
 
@@ -200,7 +174,6 @@ def test_duplicate_windows():
     data["rolling_windows_seconds"] = [300, 300]
 
     with pytest.raises(ValidationError):
-
         FeatureConfig.model_validate(data)
 
 
@@ -217,92 +190,70 @@ def test_latest_normalized_value():
 
     result = transform(sample_records())
 
-    assert result.rows[0].features[
-        "latest_value"
-    ] == pytest.approx(0.70)
+    assert result.rows[0].features["latest_value"] == pytest.approx(0.70)
 
 
 def test_previous_normalized_value():
 
     result = transform(sample_records())
 
-    assert result.rows[0].features[
-        "previous_value"
-    ] == pytest.approx(0.60)
+    assert result.rows[0].features["previous_value"] == pytest.approx(0.60)
 
 
 def test_value_change():
 
     result = transform(sample_records())
 
-    assert result.rows[0].features[
-        "value_change"
-    ] == pytest.approx(0.10)
+    assert result.rows[0].features["value_change"] == pytest.approx(0.10)
 
 
 def test_change_per_hour():
 
     result = transform(sample_records())
 
-    assert result.rows[0].features[
-        "change_per_hour"
-    ] == pytest.approx(0.60)
+    assert result.rows[0].features["change_per_hour"] == pytest.approx(0.60)
 
 
 def test_measurement_age():
 
     result = transform(sample_records())
 
-    assert result.rows[0].features[
-        "latest_value_age_seconds"
-    ] == 600.0
+    assert result.rows[0].features["latest_value_age_seconds"] == 600.0
 
 
 def test_rolling_mean():
 
     result = transform(sample_records())
 
-    assert result.rows[0].features[
-        "w3600s_mean"
-    ] == pytest.approx(0.60)
+    assert result.rows[0].features["w3600s_mean"] == pytest.approx(0.60)
 
 
 def test_rolling_standard_deviation():
 
     result = transform(sample_records())
 
-    assert result.rows[0].features[
-        "w3600s_std"
-    ] == pytest.approx(
-        0.08164965809
-    )
+    assert result.rows[0].features["w3600s_std"] == pytest.approx(0.08164965809)
 
 
 def test_rolling_minimum():
 
     result = transform(sample_records())
 
-    assert result.rows[0].features[
-        "w3600s_min"
-    ] == pytest.approx(0.50)
+    assert result.rows[0].features["w3600s_min"] == pytest.approx(0.50)
 
 
 def test_rolling_maximum():
 
     result = transform(sample_records())
 
-    assert result.rows[0].features[
-        "w3600s_max"
-    ] == pytest.approx(0.70)
+    assert result.rows[0].features["w3600s_max"] == pytest.approx(0.70)
 
 
 def test_rolling_trend():
 
     result = transform(sample_records())
 
-    assert result.rows[0].features[
-        "w3600s_trend_per_hour"
-    ] == pytest.approx(0.60)
+    assert result.rows[0].features["w3600s_trend_per_hour"] == pytest.approx(0.60)
 
 
 def test_empty_window_is_not_zero():
@@ -313,9 +264,7 @@ def test_empty_window_is_not_zero():
 
     assert features["w300s_mean"] is None
 
-    assert features[
-        "w300s_eligible_count"
-    ] == 0
+    assert features["w300s_eligible_count"] == 0
 
 
 def test_window_boundary():
@@ -327,16 +276,12 @@ def test_window_boundary():
 
     result = transform(records)
 
-    assert result.rows[0].features[
-        "w3600s_eligible_count"
-    ] == 1
+    assert result.rows[0].features["w3600s_eligible_count"] == 1
 
 
 def test_insufficient_statistics():
 
-    result = transform(
-        [make_record(1, -10, 50.0)]
-    )
+    result = transform([make_record(1, -10, 50.0)])
 
     features = result.rows[0].features
 
@@ -361,17 +306,11 @@ def test_anomaly_excluded():
 
     features = result.rows[0].features
 
-    assert features[
-        "latest_value"
-    ] == pytest.approx(0.50)
+    assert features["latest_value"] == pytest.approx(0.50)
 
-    assert features[
-        "degraded_evidence_count"
-    ] == 1
+    assert features["degraded_evidence_count"] == 1
 
-    assert features[
-        "latest_evidence_missing"
-    ] == 1
+    assert features["latest_evidence_missing"] == 1
 
 
 def test_all_values_degraded():
@@ -409,31 +348,23 @@ def test_wrong_unit_preserved_as_issue():
 
     assert result.total_issues == 1
 
-    assert result.rows[0].features[
-        "latest_value"
-    ] is None
+    assert result.rows[0].features["latest_value"] is None
 
 
 def test_invalid_normalized_value():
 
-    result = transform(
-        [make_record(1, -10, 150.0)]
-    )
+    result = transform([make_record(1, -10, 150.0)])
 
     assert result.total_issues == 1
 
-    assert result.rows[0].features[
-        "latest_value"
-    ] is None
+    assert result.rows[0].features["latest_value"] is None
 
 
 def test_unknown_sensor():
 
     result = transform(
         sample_records(),
-        registry=make_registry(
-            registered=False
-        ),
+        registry=make_registry(registered=False),
     )
 
     assert result.total_rows == 0
@@ -445,9 +376,7 @@ def test_disabled_sensor():
 
     result = transform(
         sample_records(),
-        registry=make_registry(
-            enabled=False
-        ),
+        registry=make_registry(enabled=False),
     )
 
     assert result.total_rows == 0
@@ -459,15 +388,11 @@ def test_future_observation_excluded():
 
     records = sample_records()
 
-    records.append(
-        make_record(4, 10, 99.0)
-    )
+    records.append(make_record(4, 10, 99.0))
 
     result = transform(records)
 
-    assert result.rows[0].features[
-        "latest_value"
-    ] == pytest.approx(0.70)
+    assert result.rows[0].features["latest_value"] == pytest.approx(0.70)
 
 
 def test_temporal_features():
@@ -491,13 +416,9 @@ def test_quality_features():
 
     features = result.rows[0].features
 
-    assert features[
-        "eligible_evidence_count"
-    ] == 3
+    assert features["eligible_evidence_count"] == 3
 
-    assert features[
-        "mean_eligible_quality"
-    ] == pytest.approx(0.95)
+    assert features["mean_eligible_quality"] == pytest.approx(0.95)
 
 
 def test_rainfall_reported_amount_sum():
@@ -518,9 +439,7 @@ def test_rainfall_reported_amount_sum():
         registry=registry,
     )
 
-    assert result.rows[0].features[
-        "w3600s_reported_amount_sum"
-    ] == pytest.approx(16.0)
+    assert result.rows[0].features["w3600s_reported_amount_sum"] == pytest.approx(16.0)
 
 
 def test_rate_not_summed_as_rainfall():
@@ -542,10 +461,7 @@ def test_rate_not_summed_as_rainfall():
         registry=registry,
     )
 
-    assert (
-        "w3600s_reported_amount_sum"
-        not in result.rows[0].features
-    )
+    assert "w3600s_reported_amount_sum" not in result.rows[0].features
 
 
 def test_feature_provenance():
@@ -569,7 +485,6 @@ def test_source_separation():
 
     records = [
         make_record(1, -30, 50.0),
-
         make_record(
             2,
             -20,
@@ -588,10 +503,7 @@ def test_source_separation():
 
     assert result.total_rows == 2
 
-    assert {
-        row.source_origin
-        for row in result.rows
-    } == {
+    assert {row.source_origin for row in result.rows} == {
         SOURCE,
         SourceOrigin.SYNTHETIC,
     }
@@ -671,7 +583,10 @@ def test_trend_with_insufficient_points():
         )
     ]
 
-    assert calculate_trend(
-        points,
-        minimum_points=3,
-    ) is None
+    assert (
+        calculate_trend(
+            points,
+            minimum_points=3,
+        )
+        is None
+    )

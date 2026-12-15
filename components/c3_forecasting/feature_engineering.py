@@ -1,4 +1,3 @@
-
 """Causal environmental feature engineering for GeoNex C3."""
 
 import math
@@ -22,7 +21,6 @@ from components.c3_forecasting.timeline_builder import (
     SensorHistory,
 )
 from shared.enums import SourceOrigin
-
 
 FeatureValue = float | int | None
 
@@ -111,46 +109,28 @@ def calculate_trend(
 ) -> float | None:
     """Calculate linear trend per hour."""
 
-    valid_points = [
-        point
-        for point in points
-        if point.value is not None
-    ]
+    valid_points = [point for point in points if point.value is not None]
 
     if len(valid_points) < minimum_points:
-
         return None
 
     base_time = valid_points[0].observed_at
 
-    x = [
-        (
-            point.observed_at - base_time
-        ).total_seconds() / 3600.0
-        for point in valid_points
-    ]
+    x = [(point.observed_at - base_time).total_seconds() / 3600.0 for point in valid_points]
 
-    y = [
-        float(point.value)
-        for point in valid_points
-    ]
+    y = [float(point.value) for point in valid_points]
 
     mean_x = fmean(x)
 
     mean_y = fmean(y)
 
-    denominator = sum(
-        (value - mean_x) ** 2
-        for value in x
-    )
+    denominator = sum((value - mean_x) ** 2 for value in x)
 
     if denominator == 0:
-
         return None
 
     numerator = sum(
-        (x_value - mean_x)
-        * (y_value - mean_y)
+        (x_value - mean_x) * (y_value - mean_y)
         for x_value, y_value in zip(
             x,
             y,
@@ -160,11 +140,7 @@ def calculate_trend(
 
     trend = numerator / denominator
 
-    return (
-        trend
-        if math.isfinite(trend)
-        else None
-    )
+    return trend if math.isfinite(trend) else None
 
 
 class EnvironmentalFeatureEngineer:
@@ -178,50 +154,30 @@ class EnvironmentalFeatureEngineer:
 
         self.registry = registry
 
-        self.config = (
-            config
-            if config is not None
-            else load_feature_config()
-        )
+        self.config = config if config is not None else load_feature_config()
 
-        self.timezone = ZoneInfo(
-            self.config.timezone
-        )
+        self.timezone = ZoneInfo(self.config.timezone)
 
     def _temporal_features(
         self,
         forecast_origin: datetime,
     ) -> dict[str, FeatureValue]:
 
-        local_time = forecast_origin.astimezone(
-            self.timezone
-        )
+        local_time = forecast_origin.astimezone(self.timezone)
 
-        hour = (
-            local_time.hour
-            + local_time.minute / 60.0
-            + local_time.second / 3600.0
-        )
+        hour = local_time.hour + local_time.minute / 60.0 + local_time.second / 3600.0
 
         month = local_time.month
 
-        hour_angle = (
-            2.0 * math.pi * hour / 24.0
-        )
+        hour_angle = 2.0 * math.pi * hour / 24.0
 
-        month_angle = (
-            2.0 * math.pi
-            * (month - 1)
-            / 12.0
-        )
+        month_angle = 2.0 * math.pi * (month - 1) / 12.0
 
         return {
             "hour": hour,
             "month": month,
             "day_of_week": local_time.weekday(),
-            "day_of_year": (
-                local_time.timetuple().tm_yday
-            ),
+            "day_of_year": (local_time.timetuple().tm_yday),
             "hour_sin": math.sin(hour_angle),
             "hour_cos": math.cos(hour_angle),
             "month_sin": math.sin(month_angle),
@@ -242,47 +198,29 @@ class EnvironmentalFeatureEngineer:
         issues = []
 
         for point in history.points:
-
             if (
                 point.observed_at > forecast_origin
                 or point.available_at > forecast_origin
                 or point.stored_at > forecast_origin
             ):
-
                 issues.append(
                     FeatureIssue(
                         zone_id=history.zone_id,
-                        sensor_instance_id=(
-                            history.sensor_instance_id
-                        ),
-                        source_origin=(
-                            history.source_origin
-                        ),
+                        sensor_instance_id=(history.sensor_instance_id),
+                        source_origin=(history.source_origin),
                         event_id=point.event_id,
-                        reason=(
-                            "Future evidence excluded"
-                        ),
+                        reason=("Future evidence excluded"),
                     )
                 )
 
                 continue
 
             try:
-
                 value = self.registry.normalize(
                     zone_id=point.zone_id,
-                    sensor_instance_id=(
-                        point.sensor_instance_id
-                    ),
+                    sensor_instance_id=(point.sensor_instance_id),
                     device_id=point.device_id,
-                    value=(
-                        None
-                        if (
-                            point.is_missing
-                            or point.is_estimated
-                        )
-                        else point.value
-                    ),
+                    value=(None if (point.is_missing or point.is_estimated) else point.value),
                     unit=point.unit,
                 )
 
@@ -291,18 +229,13 @@ class EnvironmentalFeatureEngineer:
                 UnknownSensorError,
                 UnsupportedUnitError,
             ) as error:
-
                 value = None
 
                 issues.append(
                     FeatureIssue(
                         zone_id=history.zone_id,
-                        sensor_instance_id=(
-                            history.sensor_instance_id
-                        ),
-                        source_origin=(
-                            history.source_origin
-                        ),
+                        sensor_instance_id=(history.sensor_instance_id),
+                        source_origin=(history.source_origin),
                         event_id=point.event_id,
                         reason=str(error),
                     )
@@ -334,33 +267,16 @@ class EnvironmentalFeatureEngineer:
         forecast_origin: datetime,
     ) -> dict[str, FeatureValue]:
 
-        valid = [
-            point
-            for point in points
-            if point.value is not None
-        ]
+        valid = [point for point in points if point.value is not None]
 
         latest = valid[-1] if valid else None
 
-        previous = (
-            valid[-2]
-            if len(valid) >= 2
-            else None
-        )
+        previous = valid[-2] if len(valid) >= 2 else None
 
-        latest_value = (
-            latest.value
-            if latest is not None
-            else None
-        )
+        latest_value = latest.value if latest is not None else None
 
         latest_age = (
-            (
-                forecast_origin
-                - latest.observed_at
-            ).total_seconds()
-            if latest is not None
-            else None
+            (forecast_origin - latest.observed_at).total_seconds() if latest is not None else None
         )
 
         value_change = None
@@ -369,46 +285,23 @@ class EnvironmentalFeatureEngineer:
 
         rate_per_hour = None
 
-        if (
-            latest is not None
-            and previous is not None
-        ):
+        if latest is not None and previous is not None:
+            value_change = latest.value - previous.value
 
-            value_change = (
-                latest.value - previous.value
-            )
-
-            time_gap = (
-                latest.observed_at
-                - previous.observed_at
-            ).total_seconds()
+            time_gap = (latest.observed_at - previous.observed_at).total_seconds()
 
             if time_gap > 0:
-
-                rate_per_hour = (
-                    value_change
-                    * 3600.0
-                    / time_gap
-                )
+                rate_per_hour = value_change * 3600.0 / time_gap
 
         return {
             "latest_value": latest_value,
             "latest_value_age_seconds": latest_age,
-            "previous_value": (
-                previous.value
-                if previous is not None
-                else None
-            ),
+            "previous_value": (previous.value if previous is not None else None),
             "value_change": value_change,
             "eligible_time_gap_seconds": time_gap,
             "change_per_hour": rate_per_hour,
-            "has_eligible_value": int(
-                latest is not None
-            ),
-            "latest_evidence_missing": int(
-                not points
-                or points[-1].is_missing
-            ),
+            "has_eligible_value": int(latest is not None),
+            "latest_evidence_missing": int(not points or points[-1].is_missing),
         }
 
     def _quality_features(
@@ -416,42 +309,23 @@ class EnvironmentalFeatureEngineer:
         points: list[NormalizedPoint],
     ) -> dict[str, FeatureValue]:
 
-        valid_count = sum(
-            point.value is not None
-            for point in points
-        )
+        valid_count = sum(point.value is not None for point in points)
 
-        missing_count = (
-            len(points) - valid_count
-        )
+        missing_count = len(points) - valid_count
 
         qualities = [
             point.quality_score
             for point in points
-            if (
-                point.value is not None
-                and point.quality_score is not None
-            )
+            if (point.value is not None and point.quality_score is not None)
         ]
 
         return {
             "observed_evidence_count": len(points),
             "eligible_evidence_count": valid_count,
             "degraded_evidence_count": missing_count,
-            "degraded_evidence_fraction": (
-                missing_count / len(points)
-                if points
-                else None
-            ),
-            "estimated_evidence_count": sum(
-                point.is_estimated
-                for point in points
-            ),
-            "mean_eligible_quality": (
-                fmean(qualities)
-                if qualities
-                else None
-            ),
+            "degraded_evidence_fraction": (missing_count / len(points) if points else None),
+            "estimated_evidence_count": sum(point.is_estimated for point in points),
+            "mean_eligible_quality": (fmean(qualities) if qualities else None),
         }
 
     def _rolling_features(
@@ -463,151 +337,62 @@ class EnvironmentalFeatureEngineer:
 
         features = {}
 
-        for window in (
-            self.config.rolling_windows_seconds
-        ):
-
-            start_time = (
-                forecast_origin
-                - timedelta(seconds=window)
-            )
+        for window in self.config.rolling_windows_seconds:
+            start_time = forecast_origin - timedelta(seconds=window)
 
             window_points = [
-                point
-                for point in points
-                if (
-                    start_time
-                    < point.observed_at
-                    <= forecast_origin
-                )
+                point for point in points if (start_time < point.observed_at <= forecast_origin)
             ]
 
-            valid_points = [
-                point
-                for point in window_points
-                if point.value is not None
-            ]
+            valid_points = [point for point in window_points if point.value is not None]
 
-            values = [
-                float(point.value)
-                for point in valid_points
-            ]
+            values = [float(point.value) for point in valid_points]
 
             prefix = f"w{window}s"
 
-            features[
-                f"{prefix}_observed_count"
-            ] = len(window_points)
+            features[f"{prefix}_observed_count"] = len(window_points)
 
-            features[
-                f"{prefix}_eligible_count"
-            ] = len(values)
+            features[f"{prefix}_eligible_count"] = len(values)
 
-            features[
-                f"{prefix}_degraded_count"
-            ] = (
-                len(window_points)
-                - len(values)
+            features[f"{prefix}_degraded_count"] = len(window_points) - len(values)
+
+            features[f"{prefix}_degraded_fraction"] = (
+                (len(window_points) - len(values)) / len(window_points) if window_points else None
             )
 
-            features[
-                f"{prefix}_degraded_fraction"
-            ] = (
-                (
-                    len(window_points)
-                    - len(values)
-                ) / len(window_points)
-                if window_points
-                else None
-            )
-
-            features[
-                f"{prefix}_observed_span_seconds"
-            ] = (
-                (
-                    valid_points[-1].observed_at
-                    - valid_points[0].observed_at
-                ).total_seconds()
+            features[f"{prefix}_observed_span_seconds"] = (
+                (valid_points[-1].observed_at - valid_points[0].observed_at).total_seconds()
                 if len(valid_points) >= 2
                 else None
             )
 
-            enough_values = (
-                len(values)
-                >= self.config.minimum_points_for_statistics
-            )
+            enough_values = len(values) >= self.config.minimum_points_for_statistics
 
-            features[
-                f"{prefix}_mean"
-            ] = (
-                fmean(values)
-                if enough_values
-                else None
-            )
+            features[f"{prefix}_mean"] = fmean(values) if enough_values else None
 
-            features[
-                f"{prefix}_std"
-            ] = (
-                pstdev(values)
-                if enough_values
-                else None
-            )
+            features[f"{prefix}_std"] = pstdev(values) if enough_values else None
 
-            features[
-                f"{prefix}_min"
-            ] = (
-                min(values)
-                if values
-                else None
-            )
+            features[f"{prefix}_min"] = min(values) if values else None
 
-            features[
-                f"{prefix}_max"
-            ] = (
-                max(values)
-                if values
-                else None
-            )
+            features[f"{prefix}_max"] = max(values) if values else None
 
-            features[
-                f"{prefix}_range"
-            ] = (
-                max(values) - min(values)
-                if enough_values
-                else None
-            )
+            features[f"{prefix}_range"] = max(values) - min(values) if enough_values else None
 
-            features[
-                f"{prefix}_change"
-            ] = (
-                values[-1] - values[0]
-                if enough_values
-                else None
-            )
+            features[f"{prefix}_change"] = values[-1] - values[0] if enough_values else None
 
             if self.config.include_trend_features:
-
-                features[
-                    f"{prefix}_trend_per_hour"
-                ] = calculate_trend(
+                features[f"{prefix}_trend_per_hour"] = calculate_trend(
                     window_points,
                     self.config.minimum_points_for_trend,
                 )
 
             if measurement_kind == "interval_total":
-
                 # This is only the sum of eligible
                 # reported interval values.
                 # It is not yet a verified complete
                 # rainfall accumulation for the window.
 
-                features[
-                    f"{prefix}_reported_amount_sum"
-                ] = (
-                    sum(values)
-                    if values
-                    else None
-                )
+                features[f"{prefix}_reported_amount_sum"] = sum(values) if values else None
 
         return features
 
@@ -622,39 +407,27 @@ class EnvironmentalFeatureEngineer:
         issues = []
 
         for history in timeline.histories:
-
             try:
-
                 sensor = self.registry.get_sensor(
                     history.zone_id,
                     history.sensor_instance_id,
                 )
 
                 if not sensor.enabled:
+                    raise InvalidMeasurementError("Sensor is disabled")
 
-                    raise InvalidMeasurementError(
-                        "Sensor is disabled"
-                    )
-
-                family = self.registry.get_family(
-                    sensor.family
-                )
+                family = self.registry.get_family(sensor.family)
 
             except (
                 UnknownSensorError,
                 InvalidMeasurementError,
                 ValueError,
             ) as error:
-
                 issues.append(
                     FeatureIssue(
                         zone_id=history.zone_id,
-                        sensor_instance_id=(
-                            history.sensor_instance_id
-                        ),
-                        source_origin=(
-                            history.source_origin
-                        ),
+                        sensor_instance_id=(history.sensor_instance_id),
+                        source_origin=(history.source_origin),
                         event_id=None,
                         reason=str(error),
                     )
@@ -662,16 +435,12 @@ class EnvironmentalFeatureEngineer:
 
                 continue
 
-            points, normalization_issues = (
-                self._normalize_history(
-                    history,
-                    timeline.forecast_origin,
-                )
+            points, normalization_issues = self._normalize_history(
+                history,
+                timeline.forecast_origin,
             )
 
-            issues.extend(
-                normalization_issues
-            )
+            issues.extend(normalization_issues)
 
             features = self._basic_features(
                 points,
@@ -679,21 +448,12 @@ class EnvironmentalFeatureEngineer:
             )
 
             if self.config.include_temporal_features:
-
-                features.update(
-                    self._temporal_features(
-                        timeline.forecast_origin
-                    )
-                )
+                features.update(self._temporal_features(timeline.forecast_origin))
 
             if self.config.include_quality_features:
-
-                features.update(
-                    self._quality_features(points)
-                )
+                features.update(self._quality_features(points))
 
             if self.config.include_rolling_features:
-
                 features.update(
                     self._rolling_features(
                         points,
@@ -705,33 +465,16 @@ class EnvironmentalFeatureEngineer:
             rows.append(
                 FeatureRow(
                     zone_id=history.zone_id,
-                    sensor_instance_id=(
-                        history.sensor_instance_id
-                    ),
+                    sensor_instance_id=(history.sensor_instance_id),
                     family=sensor.family,
-                    canonical_unit=(
-                        family.canonical_unit
-                    ),
-                    source_origin=(
-                        history.source_origin
-                    ),
-                    forecast_origin=(
-                        timeline.forecast_origin
-                    ),
-                    feature_version=(
-                        self.config.feature_version
-                    ),
-                    registry_version=(
-                        self.registry.version
-                    ),
-                    calibration_version=(
-                        sensor.calibration_version
-                    ),
+                    canonical_unit=(family.canonical_unit),
+                    source_origin=(history.source_origin),
+                    forecast_origin=(timeline.forecast_origin),
+                    feature_version=(self.config.feature_version),
+                    registry_version=(self.registry.version),
+                    calibration_version=(sensor.calibration_version),
                     features=features,
-                    input_event_ids=tuple(
-                        point.event_id
-                        for point in points
-                    ),
+                    input_event_ids=tuple(point.event_id for point in points),
                 )
             )
 
