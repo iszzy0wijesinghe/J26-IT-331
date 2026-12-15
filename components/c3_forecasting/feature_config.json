@@ -1,0 +1,23 @@
+
+{
+    "feature_version": "1.0.0",
+    "timezone": "Asia/Colombo",
+    "rolling_windows_seconds": [
+        300,
+        900,
+        1800,
+        3600,
+        10800,
+        21600,
+        43200,
+        86400,
+        259200,
+        604800
+    ],
+    "minimum_points_for_statistics": 2,
+    "minimum_points_for_trend": 3,
+    "include_temporal_features": true,
+    "include_quality_features": true,
+    "include_trend_features": true,
+    "include_rolling_features": true
+}

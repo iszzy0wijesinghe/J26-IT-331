@@ -1,0 +1,44 @@
+
+{
+    "mapping_version": "1.0",
+    "table_name": "component_evidence_events",
+    "database_schema": null,
+    "supported_schema_versions": ["1.0"],
+
+    "filters": {
+        "component": "GOLDEN",
+        "event_type": "OBSERVATION"
+    },
+
+    "columns": {
+        "event_id": "event_id",
+        "schema_version": "schema_version",
+        "component": "component",
+        "event_type": "event_type",
+        "zone_id": "zone_id",
+        "device_id": "device_id",
+        "source_observation_id": "observation_id",
+        "source_origin": "source_origin",
+        "correlation_id": "correlation_id",
+        "stored_at": "stored_at",
+        "occurred_at": "occurred_at",
+        "payload": "payload"
+    },
+
+    "payload_fields": {
+        "golden_observation_id": "golden_observation_id",
+        "sensor_instance_id": "sensor_instance_id",
+        "observed_at": "observed_at",
+        "available_at": "available_at",
+        "value": "value",
+        "unit": "unit",
+        "recovery_provenance": "recovery_provenance",
+        "trust_label": "trust_label",
+        "credibility_label": "credibility_label",
+        "quality_score": "quality_score",
+        "is_estimated": "is_estimated",
+        "c4_assessment_id": "c4_assessment_id",
+        "c1_assessment_id": "c1_assessment_id",
+        "c2_recovery_event_id": "c2_recovery_event_id"
+    }
+}
