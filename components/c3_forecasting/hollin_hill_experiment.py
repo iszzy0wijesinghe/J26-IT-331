@@ -14,8 +14,15 @@ from components.c3_forecasting.hollin_hill_ingestion import (
     build_hollin_hill_replay_config,
     ingest_hollin_hill_moisture,
 )
+from components.c3_forecasting.ml_config import (
+    MLConfig,
+    load_ml_config,
+)
 from components.c3_forecasting.ml_forecasting import (
     MLForecaster,
+)
+from components.c3_forecasting.replay_features import (
+    configuration_digest,
 )
 from components.c3_forecasting.research_dataset import (
     ResearchTrainingDataset,
@@ -42,7 +49,7 @@ from components.c3_forecasting.sensor_registry import (
     SensorRegistry,
 )
 
-EXPERIMENT_VERSION = "1.0.0"
+EXPERIMENT_VERSION = "1.1.0"
 
 DEFAULT_SOURCE = "data/external/hollin_hill/extracted/data/moisture/Moisture_20cm_all_locations.csv"
 
@@ -57,7 +64,6 @@ def validate_experiment_window(
     start_time: datetime,
     end_time: datetime,
 ) -> None:
-    """Require valid timezone-aware chronological boundaries."""
 
     for value in (start_time, end_time):
         if value.tzinfo is None or value.utcoffset() is None:
@@ -75,7 +81,6 @@ def estimate_workload(
     sensor_count: int,
     horizon_count: int,
 ) -> dict:
-    """Calculate a conservative maximum example count."""
 
     validate_experiment_window(
         start_time,
@@ -90,30 +95,22 @@ def estimate_workload(
         if type(value) is not int or value <= 0:
             raise ValueError("Workload parameters must be positive integers")
 
-    start_utc = start_time.astimezone(UTC)
-
-    end_utc = end_time.astimezone(UTC)
-
-    duration = end_utc - start_utc
-
-    stride = timedelta(seconds=stride_seconds)
+    duration = end_time.astimezone(UTC) - start_time.astimezone(UTC)
 
     origins, remainder = divmod(
         duration,
-        stride,
+        timedelta(seconds=stride_seconds),
     )
 
     if remainder:
         origins += 1
-
-    maximum_examples = origins * sensor_count * horizon_count
 
     return {
         "forecast_origins": origins,
         "sensor_count": sensor_count,
         "horizon_count": horizon_count,
         "potential_model_groups": (sensor_count * horizon_count),
-        "maximum_possible_examples": (maximum_examples),
+        "maximum_possible_examples": (origins * sensor_count * horizon_count),
     }
 
 
@@ -121,16 +118,16 @@ def write_report(
     path: Path,
     content: dict,
 ) -> None:
-    """Save a compact JSON experiment report."""
+
+    payload = json.dumps(
+        content,
+        indent=4,
+        ensure_ascii=False,
+        allow_nan=False,
+    )
 
     path.write_text(
-        json.dumps(
-            content,
-            indent=4,
-            ensure_ascii=False,
-            allow_nan=False,
-        )
-        + "\n",
+        payload + "\n",
         encoding="utf-8",
     )
 
@@ -138,8 +135,9 @@ def write_report(
 def evaluate_research_dataset(
     dataset: ResearchTrainingDataset,
     registry: SensorRegistry,
+    *,
+    ml_config: MLConfig | None = None,
 ) -> dict:
-    """Train and evaluate an already prepared research dataset."""
 
     split_started = perf_counter()
 
@@ -149,13 +147,22 @@ def evaluate_research_dataset(
 
     split_seconds = perf_counter() - split_started
 
-    forecaster = MLForecaster(registry=registry)
+    forecaster = MLForecaster(
+        registry=registry,
+        config=ml_config,
+    )
 
     baseline = BaselineForecaster(registry=registry)
 
     manager = ResearchMLTrainingManager(
         forecaster=forecaster,
         baseline=baseline,
+    )
+
+    print(
+        "Enabled ML models:",
+        ", ".join(forecaster.config.enabled_models),
+        flush=True,
     )
 
     print(
@@ -200,11 +207,12 @@ def evaluate_research_dataset(
         "independent_evaluation": (evaluation.summary()),
         "horizon_report": horizon_report,
         "ml_configuration": (forecaster.config.model_dump(mode="json")),
+        "ml_configuration_sha256": (configuration_digest(forecaster.config)),
         "baseline_configuration": (baseline.config.model_dump(mode="json")),
         "timing_seconds": {
             "chronological_split": split_seconds,
             "model_training": training_seconds,
-            "independent_evaluation": (evaluation_seconds),
+            "independent_evaluation": evaluation_seconds,
         },
         "production_approval": False,
     }
@@ -218,8 +226,8 @@ def run_hollin_hill_experiment(
     origin_stride_seconds: int = 3600,
     maximum_examples: int = 100000,
     output_root: str | Path = DEFAULT_OUTPUT_ROOT,
+    ml_config_path: str | Path | None = None,
 ) -> Path:
-    """Run a bounded real historical research experiment."""
 
     validate_experiment_window(
         start_time,
@@ -228,6 +236,10 @@ def run_hollin_hill_experiment(
 
     if type(maximum_examples) is not int or maximum_examples <= 0:
         raise ValueError("Maximum examples must be a positive integer")
+
+    config = load_ml_config(ml_config_path)
+
+    config_sha256 = configuration_digest(config)
 
     start_time = start_time.astimezone(UTC)
 
@@ -245,6 +257,12 @@ def run_hollin_hill_experiment(
         horizon_count=len(replay_config.candidate_horizons_seconds),
     )
 
+    workload["enabled_model_count"] = len(config.enabled_models)
+
+    workload["potential_candidate_models"] = workload["potential_model_groups"] * len(
+        config.enabled_models
+    )
+
     if workload["forecast_origins"] > replay_config.maximum_origins:
         raise ValueError("Experiment exceeds maximum forecast origins")
 
@@ -256,10 +274,7 @@ def run_hollin_hill_experiment(
         )
 
     print(
-        json.dumps(
-            workload,
-            indent=4,
-        ),
+        json.dumps(workload, indent=4),
         flush=True,
     )
 
@@ -316,8 +331,8 @@ def run_hollin_hill_experiment(
         "experiment_version": EXPERIMENT_VERSION,
         "experiment_id": experiment_id,
         "status": "RUNNING",
-        "created_at": (datetime.now(UTC).isoformat()),
-        "dataset_kind": ("REAL_EXTERNAL_OBSERVATIONS"),
+        "created_at": datetime.now(UTC).isoformat(),
+        "dataset_kind": "REAL_EXTERNAL_OBSERVATIONS",
         "data_purpose": "RESEARCH",
         "assessment_context": "RETROSPECTIVE",
         "source_file_sha256": (research.ingestion.source_file_sha256),
@@ -328,6 +343,12 @@ def run_hollin_hill_experiment(
         "origin_stride_seconds": (origin_stride_seconds),
         "maximum_examples": maximum_examples,
         "workload": workload,
+        "ml_version": config.ml_version,
+        "ml_config_path": (str(ml_config_path) if ml_config_path is not None else "DEFAULT"),
+        "ml_configuration_sha256": config_sha256,
+        "enabled_models": list(config.enabled_models),
+        "minimum_improvement_percent": (config.minimum_improvement_percent),
+        "minimum_validation_coverage": (config.minimum_validation_coverage),
         "cross_location_features_enabled": False,
         "rainfall_included": False,
         "tilt_included": False,
@@ -346,6 +367,11 @@ def run_hollin_hill_experiment(
         write_report(
             directory / "ingestion_summary.json",
             research.summary(),
+        )
+
+        write_report(
+            directory / "ml_configuration.json",
+            config.model_dump(mode="json"),
         )
 
         print(
@@ -385,7 +411,11 @@ def run_hollin_hill_experiment(
         result = evaluate_research_dataset(
             dataset,
             research.registry,
+            ml_config=config,
         )
+
+        if result["ml_configuration_sha256"] != config_sha256:
+            raise ValueError("ML configuration changed during experiment")
 
         for name in (
             "split_summary",
@@ -403,7 +433,7 @@ def run_hollin_hill_experiment(
 
         timings = {
             "ingestion": ingestion_seconds,
-            "dataset_generation": (generation_seconds),
+            "dataset_generation": generation_seconds,
             **result["timing_seconds"],
             "total": perf_counter() - started,
         }
@@ -413,23 +443,19 @@ def run_hollin_hill_experiment(
             timings,
         )
 
-        manifest["status"] = "COMPLETED"
-
-        manifest["completed_at"] = datetime.now(UTC).isoformat()
-
-        manifest["generated_examples"] = dataset.total_examples
-
-        manifest["split_sha256"] = result["experiment_identity"]["split_sha256"]
-
-        manifest["trained_models"] = result["training_summary"]["trained_models"]
-
-        manifest["selected_models"] = result["training_summary"]["selected_models"]
-
-        manifest["evaluated_models"] = result["independent_evaluation"]["evaluated_models"]
-
-        manifest["passed_models"] = result["independent_evaluation"]["passed_models"]
-
-        manifest["timing_seconds"] = timings
+        manifest.update(
+            {
+                "status": "COMPLETED",
+                "completed_at": datetime.now(UTC).isoformat(),
+                "generated_examples": (dataset.total_examples),
+                "split_sha256": (result["experiment_identity"]["split_sha256"]),
+                "trained_models": (result["training_summary"]["trained_models"]),
+                "selected_models": (result["training_summary"]["selected_models"]),
+                "evaluated_models": (result["independent_evaluation"]["evaluated_models"]),
+                "passed_models": (result["independent_evaluation"]["passed_models"]),
+                "timing_seconds": timings,
+            }
+        )
 
         write_report(
             manifest_path,
@@ -462,7 +488,9 @@ def run_hollin_hill_experiment(
         raise
 
 
-def parse_utc_datetime(value: str) -> datetime:
+def parse_utc_datetime(
+    value: str,
+) -> datetime:
 
     result = datetime.fromisoformat(value)
 
@@ -510,6 +538,13 @@ def main() -> None:
         default=DEFAULT_OUTPUT_ROOT,
     )
 
+    parser.add_argument(
+        "--ml-config",
+        type=Path,
+        default=None,
+        help="Optional ML configuration JSON file",
+    )
+
     args = parser.parse_args()
 
     directory = run_hollin_hill_experiment(
@@ -519,6 +554,7 @@ def main() -> None:
         origin_stride_seconds=args.stride,
         maximum_examples=args.maximum_examples,
         output_root=args.output_root,
+        ml_config_path=args.ml_config,
     )
 
     print(
