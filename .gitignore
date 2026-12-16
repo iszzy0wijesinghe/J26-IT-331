@@ -1,113 +1,209 @@
-# ============================================================
-# GeoNex Git Ignore
-# ============================================================
 
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.python-version
+# ==========================================
+# GeoNex - Python Virtual Environments
+# ==========================================
 
-# Virtual environments
 .venv/
 venv/
 env/
 ENV/
+.conda/
 
-# Testing / linting / type checking
+# ==========================================
+# Python Cache and Compiled Files
+# ==========================================
+
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*$py.class
+
+# ==========================================
+# Python Package Metadata and Build Files
+# ==========================================
+
+*.egg-info/
+.eggs/
+*.egg
+build/
+dist/
+pip-wheel-metadata/
+
+# ==========================================
+# Testing and Code Quality Caches
+# ==========================================
+
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
+.pyright/
 .coverage
 .coverage.*
 htmlcov/
+coverage.xml
+.tox/
+.nox/
+.hypothesis/
 
-# Environment variables / secrets
-.env
-.env.*
-!.env.example
+# ==========================================
+# Jupyter Notebook Cache
+# ==========================================
 
-# IDEs / editors
-.idea/
-.vscode/
+.ipynb_checkpoints/
+
+# ==========================================
+# GeoNex - Datasets
+# ==========================================
+
+*.csv
+*.tsv
+*.parquet
+*.feather
+*.xlsx
+*.h5
+*.hdf5
+*.npy
+*.npz
+*.arrow
+
+# ==========================================
+# GeoNex - Trained AI/ML Models
+# ==========================================
+
+*.joblib
+*.pkl
+*.pickle
+*.pt
+*.pth
+*.onnx
+*.keras
+*.ckpt
+*.safetensors
+*.tflite
+
+# ==========================================
+# GeoNex - Generated C3 Experiments
+# ==========================================
+
+/experiments/c3/exports/
+/experiments/c3/ml_runs/
+/experiments/c3/external_adapter_demo/
+/experiments/c3/research_runs/
+/experiments/c3/training_runs/
+/experiments/c3/evaluation_runs/
+
+# ==========================================
+# GeoNex - Local Research Storage
+# ==========================================
+
+/data/raw/*
+/data/processed/*
+/data/external/*
+/data/training/*
+/data/synthetic/*
+/data/cache/*
+
+# Preserve empty directory placeholders
+
+!/data/raw/.gitkeep
+!/data/processed/.gitkeep
+!/data/external/.gitkeep
+!/data/training/.gitkeep
+!/data/synthetic/.gitkeep
+!/data/cache/.gitkeep
+
+# ==========================================
+# GeoNex - Model and Dataset Storage
+# ==========================================
+
+/artifacts/
+/model_storage/
+/dataset_storage/
+/checkpoints/
+/mlruns/
+/wandb/
+
+# ==========================================
+# Local Database Files and Backups
+# ==========================================
+
+*.dump
+*.backup
+*.sqlite
+*.sqlite3
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+*.db-journal
+
+/postgres_data/
+/timescaledb_data/
+/database/backups/
+
+# ==========================================
+# Frontend Dependencies and Build Cache
+# ==========================================
+
+node_modules/
+.npm/
+.cache/
+.parcel-cache/
+.next/
+.nuxt/
+.vite/
+
+# ==========================================
+# Local Logs and Temporary Files
+# ==========================================
+
+*.log
+*.tmp
+*.temp
 *.swp
 *.swo
 
-# macOS
-.DS_Store
-.AppleDouble
-.LSOverride
+/logs/
+/tmp/
+/temp/
 
-# Windows
-Thumbs.db
-Desktop.ini
+# ==========================================
+# Environment Variables and Credentials
+# ==========================================
 
-# Logs / runtime files
-logs/
-*.log
-*.pid
+.env
+.env.*
+!.env.example
+!.env.template
 
-# Build / packaging
-build/
-dist/
-*.egg-info/
-.eggs/
+# Private cryptographic keys
 
-# Jupyter
-.ipynb_checkpoints/
-
-# ML model artifacts
-models/artifacts/*
-!models/artifacts/.gitkeep
-
-models/preprocessors/*
-!models/preprocessors/.gitkeep
-
-models/calibrators/*
-!models/calibrators/.gitkeep
-
-# Generated / processed datasets
-data/processed/*
-!data/processed/.gitkeep
-
-# Local database / temporary storage
-*.sqlite
-*.sqlite3
-tmp/
-temp/
-
-# Local test outputs
-test-results/
-coverage.xml
-
-# -------------------------------------------------------------------
-# Research-data and application build artifacts (added 2026-12-07)
-# Preserve small dataset/provenance MANIFESTS under data/manifests/
-# -------------------------------------------------------------------
-data/external/**
-!data/external/.gitkeep
-data/physical/**
-!data/physical/.gitkeep
-data/synthetic/**
-!data/synthetic/.gitkeep
-data/splits/**
-!data/splits/.gitkeep
-models/**/*.pkl
-models/**/*.joblib
-models/**/*.pt
-models/**/*.pth
-models/**/*.onnx
-models/**/*.safetensors
-mlruns/
-web/**/node_modules/
-web/**/.next/
-web/**/dist/
-web/**/build/
-mobile/**/.gradle/
-mobile/**/build/
-mobile/**/.idea/
-mobile/**/local.properties
+*.key
+*.pem
+*.p12
+*.pfx
 *.keystore
-*.jks
-*.csv
+
+# ==========================================
+# IDE Local Settings
+# ==========================================
+
+.idea/
+.vs/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/tasks.json
+!.vscode/launch.json
+
+# ==========================================
+# Operating System Files
+# ==========================================
+
+.DS_Store
+Thumbs.db
+desktop.ini
+$RECYCLE.BIN/
+
+# ==========================================
+# End of GeoNex Git Ignore Configuration
+# ==========================================
