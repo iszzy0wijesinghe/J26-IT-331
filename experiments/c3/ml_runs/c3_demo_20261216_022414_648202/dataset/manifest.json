@@ -1,0 +1,79 @@
+{
+    "data_purpose": "DEVELOPMENT_TEST",
+    "export_version": "1.0.0",
+    "exported_at": "2026-12-16T02:24:14.722623+00:00",
+    "feature_count": 15,
+    "files": {
+        "feature_schema.json": {
+            "sha256": "a247bc30bbf86466d5044ef46da511353c5bdb8e0c44893a9348f5ac2b904893"
+        },
+        "purged_examples.json": {
+            "sha256": "36e88ce0347338e4fb55a5c7926c7c45938a2798eda151adaf24a7b24687742f"
+        },
+        "test.csv": {
+            "examples": 90,
+            "sha256": "51e8ede3ed0181a73d16c7890b69ac28674fab23f416c05fc5979fe984cfe509"
+        },
+        "train.csv": {
+            "examples": 420,
+            "sha256": "1a07c21d95c0dda7e739320aaede5b5e3a07edabbc6e59136a0ebdd8430725cb"
+        },
+        "validation.csv": {
+            "examples": 90,
+            "sha256": "c3c0242930408f5c7c7f1c053c09b052120359d9eae6708533a6b47fdb88cf0f"
+        }
+    },
+    "production_approval": false,
+    "split": {
+        "dataset_version": "1.0.0",
+        "embargo_seconds": 0,
+        "label_cutoff": "2026-01-26T00:15:10+00:00",
+        "original_examples": 600,
+        "purge_reasons": {},
+        "purged_examples": 0,
+        "retained_examples": 600,
+        "source_origin": "SYNTHETIC",
+        "split_version": "1.0.0",
+        "test": {
+            "examples_by_family": {
+                "soil_moisture": 90
+            },
+            "examples_by_horizon": {
+                "900": 90
+            },
+            "first_origin": "2026-01-22T06:00:00+00:00",
+            "last_origin": "2026-01-25T23:00:00+00:00",
+            "name": "test",
+            "total_examples": 90,
+            "unique_origins": 90
+        },
+        "test_start": "2026-01-22T06:00:00+00:00",
+        "train": {
+            "examples_by_family": {
+                "soil_moisture": 420
+            },
+            "examples_by_horizon": {
+                "900": 420
+            },
+            "first_origin": "2026-01-01T00:00:00+00:00",
+            "last_origin": "2026-01-18T11:00:00+00:00",
+            "name": "train",
+            "total_examples": 420,
+            "unique_origins": 420
+        },
+        "validation": {
+            "examples_by_family": {
+                "soil_moisture": 90
+            },
+            "examples_by_horizon": {
+                "900": 90
+            },
+            "first_origin": "2026-01-18T12:00:00+00:00",
+            "last_origin": "2026-01-22T05:00:00+00:00",
+            "name": "validation",
+            "total_examples": 90,
+            "unique_origins": 90
+        },
+        "validation_start": "2026-01-18T12:00:00+00:00"
+    }
+}

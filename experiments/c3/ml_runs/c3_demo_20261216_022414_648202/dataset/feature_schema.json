@@ -1,0 +1,43 @@
+{
+    "export_version": "1.0.0",
+    "feature_columns": [
+        "context__humidity__mean",
+        "context__rainfall_intensity__mean",
+        "context__temperature__mean",
+        "horizon_seconds",
+        "sensor__always_missing",
+        "sensor__change_per_hour",
+        "sensor__eligible_evidence_count",
+        "sensor__eligible_time_gap_seconds",
+        "sensor__hour_cos",
+        "sensor__hour_sin",
+        "sensor__latest_evidence_missing",
+        "sensor__latest_value",
+        "sensor__latest_value_age_seconds",
+        "sensor__previous_value",
+        "sensor__w3600s_mean"
+    ],
+    "feature_count": 15,
+    "metadata_columns": [
+        "zone_id",
+        "sensor_instance_id",
+        "family",
+        "canonical_unit",
+        "source_origin",
+        "forecast_origin",
+        "target_at",
+        "target_available_at",
+        "target_stored_at",
+        "target_value",
+        "target_event_id",
+        "input_event_ids",
+        "dataset_version",
+        "feature_version",
+        "registry_version",
+        "calibration_version",
+        "cross_sensor_version"
+    ],
+    "missing_value_representation": "empty CSV field",
+    "schema_source": "training partition only",
+    "target_column": "target_value"
+}

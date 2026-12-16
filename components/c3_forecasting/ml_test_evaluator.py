@@ -1,4 +1,3 @@
-
 """Independent test evaluation for GeoNex C3 forecasting."""
 
 import math
@@ -60,9 +59,7 @@ class IndependentTestEvaluation:
 
         result = asdict(self)
 
-        result["group"]["source_origin"] = (
-            self.group.source_origin.value
-        )
+        result["group"]["source_origin"] = self.group.source_origin.value
 
         return result
 
@@ -81,10 +78,7 @@ class IndependentTestResult:
     @property
     def passed_models(self) -> int:
 
-        return sum(
-            item.passed_research_gate
-            for item in self.evaluations
-        )
+        return sum(item.passed_research_gate for item in self.evaluations)
 
     def summary(self) -> dict:
 
@@ -92,10 +86,7 @@ class IndependentTestResult:
             "evaluated_models": self.evaluated_models,
             "passed_models": self.passed_models,
             "production_approval": False,
-            "evaluations": [
-                item.summary()
-                for item in self.evaluations
-            ],
+            "evaluations": [item.summary() for item in self.evaluations],
         }
 
 
@@ -114,62 +105,36 @@ class MLIndependentTestEvaluator:
     ) -> None:
 
         if minimum_test_examples < 1:
-            raise ValueError(
-                "Minimum test examples must be positive"
-            )
+            raise ValueError("Minimum test examples must be positive")
 
         if minimum_test_origins < 1:
-            raise ValueError(
-                "Minimum test origins must be positive"
-            )
+            raise ValueError("Minimum test origins must be positive")
 
-        if (
-            not math.isfinite(minimum_test_coverage)
-            or not 0 < minimum_test_coverage <= 1
-        ):
-            raise ValueError(
-                "Test coverage must be within (0, 1]"
-            )
+        if not math.isfinite(minimum_test_coverage) or not 0 < minimum_test_coverage <= 1:
+            raise ValueError("Test coverage must be within (0, 1]")
 
         if (
             not math.isfinite(minimum_improvement_percent)
             or not 0 <= minimum_improvement_percent <= 100
         ):
-            raise ValueError(
-                "Invalid improvement requirement"
-            )
+            raise ValueError("Invalid improvement requirement")
 
         if "persistence" not in baseline.config.enabled_models:
-            raise ValueError(
-                "Persistence baseline is required"
-            )
+            raise ValueError("Persistence baseline is required")
 
-        if (
-            forecaster.registry.version
-            != baseline.registry.version
-        ):
-            raise ValueError(
-                "Registry versions do not match"
-            )
+        if forecaster.registry.version != baseline.registry.version:
+            raise ValueError("Registry versions do not match")
 
         self.forecaster = forecaster
         self.baseline = baseline
 
-        self.minimum_test_examples = (
-            minimum_test_examples
-        )
+        self.minimum_test_examples = minimum_test_examples
 
-        self.minimum_test_origins = (
-            minimum_test_origins
-        )
+        self.minimum_test_origins = minimum_test_origins
 
-        self.minimum_test_coverage = (
-            minimum_test_coverage
-        )
+        self.minimum_test_coverage = minimum_test_coverage
 
-        self.minimum_improvement_percent = (
-            minimum_improvement_percent
-        )
+        self.minimum_improvement_percent = minimum_improvement_percent
 
     def _validate_split(
         self,
@@ -178,21 +143,13 @@ class MLIndependentTestEvaluator:
         """Recheck chronological evidence boundaries."""
 
         if split.validation_start >= split.test_start:
-            raise ValueError(
-                "Invalid chronological split boundaries"
-            )
+            raise ValueError("Invalid chronological split boundaries")
 
-        embargo = timedelta(
-            seconds=split.embargo_seconds
-        )
+        embargo = timedelta(seconds=split.embargo_seconds)
 
-        train_boundary = (
-            split.validation_start - embargo
-        )
+        train_boundary = split.validation_start - embargo
 
-        validation_boundary = (
-            split.test_start - embargo
-        )
+        validation_boundary = split.test_start - embargo
 
         seen = set()
 
@@ -201,29 +158,17 @@ class MLIndependentTestEvaluator:
             split.validation,
             split.test,
         ):
-
             for example in partition.examples:
-
                 validate_training_example(
                     example,
                     split.label_cutoff,
                 )
 
-                if (
-                    example.source_origin
-                    != split.source_origin
-                ):
-                    raise ValueError(
-                        "Mixed source origins"
-                    )
+                if example.source_origin != split.source_origin:
+                    raise ValueError("Mixed source origins")
 
-                if (
-                    example.dataset_version
-                    != split.dataset_version
-                ):
-                    raise ValueError(
-                        "Mixed dataset versions"
-                    )
+                if example.dataset_version != split.dataset_version:
+                    raise ValueError("Mixed dataset versions")
 
                 key = (
                     example.zone_id,
@@ -233,48 +178,30 @@ class MLIndependentTestEvaluator:
                 )
 
                 if key in seen:
-                    raise ValueError(
-                        "Duplicate partition example"
-                    )
+                    raise ValueError("Duplicate partition example")
 
                 seen.add(key)
 
                 origin = example.forecast_origin
 
                 if partition.name == "train":
-
-                    if (
-                        origin >= train_boundary
-                        or example.target_stored_at
-                        >= train_boundary
-                    ):
-                        raise ValueError(
-                            "Training boundary leakage"
-                        )
+                    if origin >= train_boundary or example.target_stored_at >= train_boundary:
+                        raise ValueError("Training boundary leakage")
 
                 elif partition.name == "validation":
-
                     if (
                         origin < split.validation_start
                         or origin >= validation_boundary
-                        or example.target_stored_at
-                        >= validation_boundary
+                        or example.target_stored_at >= validation_boundary
                     ):
-                        raise ValueError(
-                            "Validation boundary leakage"
-                        )
+                        raise ValueError("Validation boundary leakage")
 
                 elif partition.name == "test":
-
                     if origin < split.test_start:
-                        raise ValueError(
-                            "Test example precedes test boundary"
-                        )
+                        raise ValueError("Test example precedes test boundary")
 
                 else:
-                    raise ValueError(
-                        "Unknown partition name"
-                    )
+                    raise ValueError("Unknown partition name")
 
     def _evaluate_model(
         self,
@@ -285,10 +212,7 @@ class MLIndependentTestEvaluator:
         examples = [
             example
             for example in split.test.examples
-            if (
-                MLTrainingGroup.from_example(example)
-                == model.group
-            )
+            if (MLTrainingGroup.from_example(example) == model.group)
         ]
 
         actual = []
@@ -301,22 +225,11 @@ class MLIndependentTestEvaluator:
         clipped = 0
 
         for example in examples:
+            if model.minimum is not None and example.target_value < model.minimum:
+                raise ValueError("Test target below measurement bounds")
 
-            if (
-                model.minimum is not None
-                and example.target_value < model.minimum
-            ):
-                raise ValueError(
-                    "Test target below measurement bounds"
-                )
-
-            if (
-                model.maximum is not None
-                and example.target_value > model.maximum
-            ):
-                raise ValueError(
-                    "Test target above measurement bounds"
-                )
+            if model.maximum is not None and example.target_value > model.maximum:
+                raise ValueError("Test target above measurement bounds")
 
             prediction = self.forecaster.predict(
                 model,
@@ -326,9 +239,7 @@ class MLIndependentTestEvaluator:
 
             actual.append(example.target_value)
 
-            predicted.append(
-                prediction.predicted_value
-            )
+            predicted.append(prediction.predicted_value)
 
             clipped += int(prediction.was_clipped)
 
@@ -345,22 +256,12 @@ class MLIndependentTestEvaluator:
                 horizon_seconds=example.horizon_seconds,
             )
 
-            if (
-                prediction.is_available
-                and persistence.is_available
-            ):
+            if prediction.is_available and persistence.is_available:
+                paired_actual.append(example.target_value)
 
-                paired_actual.append(
-                    example.target_value
-                )
+                paired_baseline.append(persistence.predicted_value)
 
-                paired_baseline.append(
-                    persistence.predicted_value
-                )
-
-                paired_candidate.append(
-                    prediction.predicted_value
-                )
+                paired_candidate.append(prediction.predicted_value)
 
         metrics = calculate_forecast_metrics(
             actual,
@@ -382,65 +283,29 @@ class MLIndependentTestEvaluator:
             candidate_metrics.mae,
         )
 
-        unique_origins = len(
-            {
-                example.forecast_origin
-                for example in examples
-            }
-        )
+        unique_origins = len({example.forecast_origin for example in examples})
 
-        paired_coverage = (
-            len(paired_actual) / len(examples)
-            if examples
-            else None
-        )
+        paired_coverage = len(paired_actual) / len(examples) if examples else None
 
         reasons = []
 
         if len(examples) < self.minimum_test_examples:
-            reasons.append(
-                "insufficient_test_examples"
-            )
+            reasons.append("insufficient_test_examples")
 
         if unique_origins < self.minimum_test_origins:
-            reasons.append(
-                "insufficient_test_origins"
-            )
+            reasons.append("insufficient_test_origins")
 
-        if (
-            metrics.coverage is None
-            or metrics.coverage
-            < self.minimum_test_coverage
-        ):
-            reasons.append(
-                "insufficient_test_coverage"
-            )
+        if metrics.coverage is None or metrics.coverage < self.minimum_test_coverage:
+            reasons.append("insufficient_test_coverage")
 
-        if (
-            len(paired_actual)
-            < self.minimum_test_examples
-        ):
-            reasons.append(
-                "insufficient_paired_examples"
-            )
+        if len(paired_actual) < self.minimum_test_examples:
+            reasons.append("insufficient_paired_examples")
 
-        if (
-            paired_coverage is None
-            or paired_coverage
-            < self.minimum_test_coverage
-        ):
-            reasons.append(
-                "insufficient_paired_coverage"
-            )
+        if paired_coverage is None or paired_coverage < self.minimum_test_coverage:
+            reasons.append("insufficient_paired_coverage")
 
-        if (
-            improvement is None
-            or improvement
-            < self.minimum_improvement_percent
-        ):
-            reasons.append(
-                "insufficient_test_improvement"
-            )
+        if improvement is None or improvement < self.minimum_improvement_percent:
+            reasons.append("insufficient_test_improvement")
 
         return IndependentTestEvaluation(
             group=model.group,
@@ -471,23 +336,16 @@ class MLIndependentTestEvaluator:
         evaluations = []
 
         for group_result in training_result.groups:
-
-            selected = (
-                group_result.selected_candidate
-            )
+            selected = group_result.selected_candidate
 
             if selected is None:
                 continue
 
             if not selected.eligible_for_selection:
-                raise ValueError(
-                    "Selected candidate did not pass validation"
-                )
+                raise ValueError("Selected candidate did not pass validation")
 
             if selected.model.group != group_result.group:
-                raise ValueError(
-                    "Selected model group mismatch"
-                )
+                raise ValueError("Selected model group mismatch")
 
             evaluations.append(
                 self._evaluate_model(
@@ -496,6 +354,4 @@ class MLIndependentTestEvaluator:
                 )
             )
 
-        return IndependentTestResult(
-            evaluations=tuple(evaluations)
-        )
+        return IndependentTestResult(evaluations=tuple(evaluations))

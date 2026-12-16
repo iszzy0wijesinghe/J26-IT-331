@@ -1,0 +1,195 @@
+{
+    "artifacts": [
+        {
+            "artifact_id": "c4b38c11cb434b179cdc563751e69c07",
+            "directory": "models\\c4b38c11cb434b179cdc563751e69c07",
+            "manifest_sha256": "b37cafb5448b163dd0bc362f791fd7cb72e2d6d225a4a9bce3be57c5f83780e0",
+            "model_name": "ridge",
+            "model_sha256": "b47fc631b5bf4eb6091e76a4ac5e36fbbd8da4c049bc8b396d6f7fcca9998e72",
+            "production_approval": false,
+            "restore_verified": true
+        }
+    ],
+    "data_purpose": "DEVELOPMENT_TEST",
+    "dataset_examples": 600,
+    "dataset_manifest_sha256": "ef295ca65afb78a9bf6e2b470e5826b7458cbe4075c72305ed3d6e54cfd251d2",
+    "experiment_id": "c3_demo_20261216_022501_494910",
+    "independently_evaluated_models": 1,
+    "ml_config": {
+        "clip_to_family_bounds": true,
+        "enabled_models": [
+            "ridge",
+            "random_forest",
+            "hist_gradient_boosting"
+        ],
+        "gradient_boosting_iterations": 100,
+        "gradient_boosting_learning_rate": 0.05,
+        "gradient_boosting_max_leaf_nodes": 15,
+        "gradient_boosting_min_samples_leaf": 10,
+        "maximum_measurement_age_seconds": 3600,
+        "minimum_feature_non_null_fraction": 0.1,
+        "minimum_improvement_percent": 5.0,
+        "minimum_training_examples": 100,
+        "minimum_training_origins": 30,
+        "minimum_validation_coverage": 0.9,
+        "minimum_validation_examples": 30,
+        "minimum_validation_origins": 10,
+        "ml_version": "1.0.0",
+        "random_forest_estimators": 100,
+        "random_forest_max_depth": 12,
+        "random_forest_min_samples_leaf": 3,
+        "random_seed": 42,
+        "ridge_alpha": 1.0
+    },
+    "passed_test_models": 1,
+    "production_approval": false,
+    "random_seed": 42,
+    "runtime_versions": {
+        "joblib": "1.6.0",
+        "numpy": "2.5.5",
+        "python": "3.12.10",
+        "scikit_learn": "1.10.0"
+    },
+    "saved_models": 1,
+    "sensor_registry": {
+        "families": {
+            "humidity": {
+                "canonical_unit": "%",
+                "conversions": {
+                    "%": {
+                        "offset": 0.0,
+                        "scale": 1.0
+                    },
+                    "fraction": {
+                        "offset": 0.0,
+                        "scale": 100.0
+                    }
+                },
+                "description": "Relative environmental humidity",
+                "maximum": 100.0,
+                "measurement_kind": "instantaneous",
+                "minimum": 0.0
+            },
+            "rainfall_amount": {
+                "canonical_unit": "mm",
+                "conversions": {
+                    "cm": {
+                        "offset": 0.0,
+                        "scale": 10.0
+                    },
+                    "mm": {
+                        "offset": 0.0,
+                        "scale": 1.0
+                    }
+                },
+                "description": "Rainfall amount over a documented interval",
+                "maximum": null,
+                "measurement_kind": "interval_total",
+                "minimum": 0.0
+            },
+            "rainfall_intensity": {
+                "canonical_unit": "mm/h",
+                "conversions": {
+                    "mm/h": {
+                        "offset": 0.0,
+                        "scale": 1.0
+                    },
+                    "mm/min": {
+                        "offset": 0.0,
+                        "scale": 60.0
+                    }
+                },
+                "description": "Rainfall intensity",
+                "maximum": null,
+                "measurement_kind": "rate",
+                "minimum": 0.0
+            },
+            "soil_moisture": {
+                "canonical_unit": "fraction",
+                "conversions": {
+                    "%": {
+                        "offset": 0.0,
+                        "scale": 0.01
+                    },
+                    "fraction": {
+                        "offset": 0.0,
+                        "scale": 1.0
+                    }
+                },
+                "description": "Volumetric soil moisture",
+                "maximum": 1.0,
+                "measurement_kind": "instantaneous",
+                "minimum": 0.0
+            },
+            "temperature": {
+                "canonical_unit": "degC",
+                "conversions": {
+                    "K": {
+                        "offset": -273.15,
+                        "scale": 1.0
+                    },
+                    "degC": {
+                        "offset": 0.0,
+                        "scale": 1.0
+                    },
+                    "degF": {
+                        "offset": -17.77777777777778,
+                        "scale": 0.5555555555555556
+                    }
+                },
+                "description": "Environmental temperature",
+                "maximum": null,
+                "measurement_kind": "instantaneous",
+                "minimum": -273.15
+            },
+            "tilt": {
+                "canonical_unit": "deg",
+                "conversions": {
+                    "deg": {
+                        "offset": 0.0,
+                        "scale": 1.0
+                    },
+                    "rad": {
+                        "offset": 0.0,
+                        "scale": 57.29577951308232
+                    }
+                },
+                "description": "Ground tilt angle",
+                "maximum": null,
+                "measurement_kind": "instantaneous",
+                "minimum": null
+            },
+            "vibration": {
+                "canonical_unit": "m/s2",
+                "conversions": {
+                    "g": {
+                        "offset": 0.0,
+                        "scale": 9.80665
+                    },
+                    "m/s2": {
+                        "offset": 0.0,
+                        "scale": 1.0
+                    }
+                },
+                "description": "Vibration acceleration magnitude",
+                "maximum": null,
+                "measurement_kind": "instantaneous",
+                "minimum": 0.0
+            }
+        },
+        "registry_version": "1.0.0",
+        "sensors": []
+    },
+    "source_origin": "SYNTHETIC",
+    "split_config": {
+        "embargo_seconds": 0,
+        "minimum_examples_per_split": 1,
+        "purge_cross_boundary_targets": true,
+        "split_version": "1.0.0",
+        "test_fraction": 0.15,
+        "train_fraction": 0.7,
+        "validation_fraction": 0.15
+    },
+    "trained_models": 3,
+    "validation_selected_models": 1
+}

@@ -1,4 +1,3 @@
-
 """Tests for C3 independent evaluation and model artifacts."""
 
 from dataclasses import replace
@@ -54,10 +53,7 @@ def split():
         random_seed=42,
     )
 
-    return (
-        ChronologicalDatasetSplitter()
-        .split(dataset)
-    )
+    return ChronologicalDatasetSplitter().split(dataset)
 
 
 @pytest.fixture(scope="module")
@@ -65,9 +61,7 @@ def forecaster(registry):
 
     data = load_ml_config().model_dump()
 
-    data["enabled_models"] = [
-        "ridge"
-    ]
+    data["enabled_models"] = ["ridge"]
 
     data["minimum_training_examples"] = 10
 
@@ -86,9 +80,7 @@ def forecaster(registry):
 @pytest.fixture(scope="module")
 def baseline(registry):
 
-    return BaselineForecaster(
-        registry=registry
-    )
+    return BaselineForecaster(registry=registry)
 
 
 @pytest.fixture(scope="module")
@@ -109,10 +101,7 @@ def model(
     training_result,
 ):
 
-    selected = (
-        training_result.groups[0]
-        .selected_candidate
-    )
+    selected = training_result.groups[0].selected_candidate
 
     assert selected is not None
 
@@ -139,9 +128,7 @@ def saved_artifact(
     model,
 ):
 
-    store = ModelArtifactStore(
-        tmp_path / "models"
-    )
+    store = ModelArtifactStore(tmp_path / "models")
 
     reference = store.save(
         model,
@@ -167,10 +154,7 @@ def test_evaluates_selected_candidate(
 
     assert result.evaluated_models == 1
 
-    assert (
-        result.evaluations[0].model_name
-        == "ridge"
-    )
+    assert result.evaluations[0].model_name == "ridge"
 
 
 def test_independent_test_count(
@@ -184,11 +168,7 @@ def test_independent_test_count(
         split,
     )
 
-    assert (
-        result.evaluations[0]
-        .metrics.total_examples
-        == len(split.test.examples)
-    )
+    assert result.evaluations[0].metrics.total_examples == len(split.test.examples)
 
 
 def test_test_coverage(
@@ -202,11 +182,7 @@ def test_test_coverage(
         split,
     )
 
-    assert (
-        result.evaluations[0]
-        .metrics.coverage
-        == 1.0
-    )
+    assert result.evaluations[0].metrics.coverage == 1.0
 
 
 def test_test_gate_passes(
@@ -234,16 +210,9 @@ def test_test_does_not_approve_production(
         split,
     )
 
-    assert (
-        result.summary()["production_approval"]
-        is False
-    )
+    assert result.summary()["production_approval"] is False
 
-    assert (
-        result.evaluations[0]
-        .production_approval
-        is False
-    )
+    assert result.evaluations[0].production_approval is False
 
 
 def test_insufficient_test_data(
@@ -266,11 +235,7 @@ def test_insufficient_test_data(
 
     assert result.passed_models == 0
 
-    assert (
-        "insufficient_test_examples"
-        in result.evaluations[0]
-        .rejection_reasons
-    )
+    assert "insufficient_test_examples" in result.evaluations[0].rejection_reasons
 
 
 def test_empty_test_partition(
@@ -294,10 +259,7 @@ def test_empty_test_partition(
 
     assert result.passed_models == 0
 
-    assert (
-        result.evaluations[0].metrics.mae
-        is None
-    )
+    assert result.evaluations[0].metrics.mae is None
 
 
 def test_test_boundary_violation(
@@ -310,14 +272,11 @@ def test_test_boundary_violation(
         split,
         test=replace(
             split.test,
-            examples=(
-                split.train.examples[0],
-            ),
+            examples=(split.train.examples[0],),
         ),
     )
 
     with pytest.raises(ValueError):
-
         evaluator.evaluate(
             training_result,
             modified,
@@ -363,9 +322,7 @@ def test_model_files_created(
 
     assert len(reference.model_sha256) == 64
 
-    assert len(
-        reference.manifest_sha256
-    ) == 64
+    assert len(reference.manifest_sha256) == 64
 
 
 def test_verify_artifact(
@@ -376,9 +333,7 @@ def test_verify_artifact(
 
     metadata = store.verify(
         reference.artifact_id,
-        expected_manifest_sha256=(
-            reference.manifest_sha256
-        ),
+        expected_manifest_sha256=(reference.manifest_sha256),
     )
 
     assert metadata["model_name"] == "ridge"
@@ -395,19 +350,12 @@ def test_artifact_metadata(
 
     metadata = store.verify(
         reference.artifact_id,
-        expected_manifest_sha256=(
-            reference.manifest_sha256
-        ),
+        expected_manifest_sha256=(reference.manifest_sha256),
     )
 
-    assert metadata["feature_columns"] == list(
-        model.feature_columns
-    )
+    assert metadata["feature_columns"] == list(model.feature_columns)
 
-    assert (
-        metadata["training_examples"]
-        == model.training_examples
-    )
+    assert metadata["training_examples"] == model.training_examples
 
 
 def test_dependency_versions_preserved(
@@ -418,15 +366,10 @@ def test_dependency_versions_preserved(
 
     metadata = store.verify(
         reference.artifact_id,
-        expected_manifest_sha256=(
-            reference.manifest_sha256
-        ),
+        expected_manifest_sha256=(reference.manifest_sha256),
     )
 
-    assert (
-        metadata["runtime_versions"]
-        == runtime_versions()
-    )
+    assert metadata["runtime_versions"] == runtime_versions()
 
 
 def test_trusted_model_loading(
@@ -438,9 +381,7 @@ def test_trusted_model_loading(
 
     loaded = store.load(
         reference.artifact_id,
-        expected_manifest_sha256=(
-            reference.manifest_sha256
-        ),
+        expected_manifest_sha256=(reference.manifest_sha256),
         registry=registry,
         trusted_source=True,
     )
@@ -456,12 +397,9 @@ def test_untrusted_loading_rejected(
     store, reference = saved_artifact
 
     with pytest.raises(PermissionError):
-
         store.load(
             reference.artifact_id,
-            expected_manifest_sha256=(
-                reference.manifest_sha256
-            ),
+            expected_manifest_sha256=(reference.manifest_sha256),
             registry=registry,
         )
 
@@ -478,9 +416,7 @@ def test_prediction_preserved_after_loading(
 
     loaded = store.load(
         reference.artifact_id,
-        expected_manifest_sha256=(
-            reference.manifest_sha256
-        ),
+        expected_manifest_sha256=(reference.manifest_sha256),
         registry=registry,
         trusted_source=True,
     )
@@ -509,16 +445,12 @@ def test_model_tampering_detected(
     store, reference = saved_artifact
 
     with reference.model_path.open("ab") as file:
-
         file.write(b"tampered")
 
     with pytest.raises(ModelIntegrityError):
-
         store.verify(
             reference.artifact_id,
-            expected_manifest_sha256=(
-                reference.manifest_sha256
-            ),
+            expected_manifest_sha256=(reference.manifest_sha256),
         )
 
 
@@ -532,16 +464,12 @@ def test_manifest_tampering_detected(
         "a",
         encoding="utf-8",
     ) as file:
-
         file.write("\n")
 
     with pytest.raises(ModelIntegrityError):
-
         store.verify(
             reference.artifact_id,
-            expected_manifest_sha256=(
-                reference.manifest_sha256
-            ),
+            expected_manifest_sha256=(reference.manifest_sha256),
         )
 
 
@@ -552,7 +480,6 @@ def test_incorrect_manifest_hash(
     store, reference = saved_artifact
 
     with pytest.raises(ModelIntegrityError):
-
         store.verify(
             reference.artifact_id,
             expected_manifest_sha256="0" * 64,
@@ -566,12 +493,9 @@ def test_invalid_artifact_identity(
     store, reference = saved_artifact
 
     with pytest.raises(ModelIntegrityError):
-
         store.verify(
             "../invalid-path",
-            expected_manifest_sha256=(
-                reference.manifest_sha256
-            ),
+            expected_manifest_sha256=(reference.manifest_sha256),
         )
 
 
@@ -585,17 +509,12 @@ def test_registry_version_mismatch(
 
     data["registry_version"] = "2.0.0"
 
-    registry = SensorRegistry(
-        SensorRegistryConfig.model_validate(data)
-    )
+    registry = SensorRegistry(SensorRegistryConfig.model_validate(data))
 
     with pytest.raises(ModelCompatibilityError):
-
         store.load(
             reference.artifact_id,
-            expected_manifest_sha256=(
-                reference.manifest_sha256
-            ),
+            expected_manifest_sha256=(reference.manifest_sha256),
             registry=registry,
             trusted_source=True,
         )
@@ -610,12 +529,9 @@ def test_incomplete_artifact_rejected(
     reference.model_path.unlink()
 
     with pytest.raises(ModelIntegrityError):
-
         store.verify(
             reference.artifact_id,
-            expected_manifest_sha256=(
-                reference.manifest_sha256
-            ),
+            expected_manifest_sha256=(reference.manifest_sha256),
         )
 
 
@@ -634,10 +550,7 @@ def test_distinct_artifact_versions(
         test_summary={},
     )
 
-    assert (
-        first.artifact_id
-        != second.artifact_id
-    )
+    assert first.artifact_id != second.artifact_id
 
     assert first.model_path.is_file()
 
@@ -649,12 +562,9 @@ def test_invalid_data_purpose(
     model,
 ):
 
-    store = ModelArtifactStore(
-        tmp_path / "models"
-    )
+    store = ModelArtifactStore(tmp_path / "models")
 
     with pytest.raises(ValueError):
-
         store.save(
             model,
             experiment_id="TEST",

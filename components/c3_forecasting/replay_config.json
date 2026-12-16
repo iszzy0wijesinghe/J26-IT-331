@@ -1,0 +1,22 @@
+
+{
+    "replay_version": "1.0.0",
+    "availability_policy": "ASSUMED_FIXED_DELAY",
+    "assumed_availability_delay_seconds": 0,
+    "lookback_seconds": 604800,
+    "origin_stride_seconds": 900,
+    "candidate_horizons_seconds": [
+        300,
+        900,
+        1800,
+        3600,
+        10800,
+        21600,
+        43200,
+        86400
+    ],
+    "target_alignment_policy": "NEAREST",
+    "target_tolerance_seconds": 120,
+    "minimum_eligible_history_points": 3,
+    "maximum_origins": 10000
+}

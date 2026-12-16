@@ -110,3 +110,4 @@ mobile/**/.idea/
 mobile/**/local.properties
 *.keystore
 *.jks
+*.csv

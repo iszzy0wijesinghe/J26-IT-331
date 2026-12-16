@@ -1,4 +1,3 @@
-
 """Run a synthetic C3 forecasting research experiment."""
 
 import argparse
@@ -46,13 +45,9 @@ def run_demo_experiment(
 ) -> Path:
     """Execute a complete synthetic-only experiment."""
 
-    experiment_id = datetime.now(UTC).strftime(
-        "c3_demo_%Y%m%d_%H%M%S_%f"
-    )
+    experiment_id = datetime.now(UTC).strftime("c3_demo_%Y%m%d_%H%M%S_%f")
 
-    output_directory = (
-        Path(output_root) / experiment_id
-    )
+    output_directory = Path(output_root) / experiment_id
 
     output_directory.mkdir(
         parents=True,
@@ -70,13 +65,9 @@ def run_demo_experiment(
 
     registry = SensorRegistry()
 
-    forecaster = MLForecaster(
-        registry=registry
-    )
+    forecaster = MLForecaster(registry=registry)
 
-    baseline = BaselineForecaster(
-        registry=registry
-    )
+    baseline = BaselineForecaster(registry=registry)
 
     manager = MLTrainingManager(
         forecaster=forecaster,
@@ -125,27 +116,19 @@ def run_demo_experiment(
         test_summary,
     )
 
-    store = ModelArtifactStore(
-        output_directory / "models"
-    )
+    store = ModelArtifactStore(output_directory / "models")
 
     artifacts = []
 
-    test_index = {
-        evaluation.group: evaluation
-        for evaluation in test_result.evaluations
-    }
+    test_index = {evaluation.group: evaluation for evaluation in test_result.evaluations}
 
     for group_result in training_result.groups:
-
         selected = group_result.selected_candidate
 
         if selected is None:
             continue
 
-        test_evaluation = test_index.get(
-            group_result.group
-        )
+        test_evaluation = test_index.get(group_result.group)
 
         if test_evaluation is None:
             continue
@@ -154,27 +137,13 @@ def run_demo_experiment(
             continue
 
         candidate_summary = {
-            "model_name": (
-                selected.model.model_name
-            ),
-
+            "model_name": (selected.model.model_name),
             "mae": selected.metrics.mae,
-
             "rmse": selected.metrics.rmse,
-
             "coverage": selected.metrics.coverage,
-
-            "improvement_percent": (
-                selected.improvement_percent
-            ),
-
-            "eligible_for_selection": (
-                selected.eligible_for_selection
-            ),
-
-            "dataset_manifest_sha256": (
-                sha256_file(dataset_manifest)
-            ),
+            "improvement_percent": (selected.improvement_percent),
+            "eligible_for_selection": (selected.eligible_for_selection),
+            "dataset_manifest_sha256": (sha256_file(dataset_manifest)),
         }
 
         reference = store.save(
@@ -190,9 +159,7 @@ def run_demo_experiment(
 
         restored = store.load(
             reference.artifact_id,
-            expected_manifest_sha256=(
-                reference.manifest_sha256
-            ),
+            expected_manifest_sha256=(reference.manifest_sha256),
             registry=registry,
             trusted_source=True,
         )
@@ -201,12 +168,9 @@ def run_demo_experiment(
             example
             for example in split.test.examples
             if (
-                example.zone_id
-                == restored.group.zone_id
-                and example.sensor_instance_id
-                == restored.group.sensor_instance_id
-                and example.horizon_seconds
-                == restored.group.horizon_seconds
+                example.zone_id == restored.group.zone_id
+                and example.sensor_instance_id == restored.group.sensor_instance_id
+                and example.horizon_seconds == restored.group.horizon_seconds
             )
         ]
 
@@ -225,100 +189,41 @@ def run_demo_experiment(
         )
 
         if original_prediction != restored_prediction:
-            raise RuntimeError(
-                "Restored model prediction differs"
-            )
+            raise RuntimeError("Restored model prediction differs")
 
         artifacts.append(
             {
                 "artifact_id": reference.artifact_id,
-
                 "model_name": restored.model_name,
-
-                "directory": str(
-                    reference.directory.relative_to(
-                        output_directory
-                    )
-                ),
-
-                "manifest_sha256": (
-                    reference.manifest_sha256
-                ),
-
-                "model_sha256": (
-                    reference.model_sha256
-                ),
-
+                "directory": str(reference.directory.relative_to(output_directory)),
+                "manifest_sha256": (reference.manifest_sha256),
+                "model_sha256": (reference.model_sha256),
                 "restore_verified": True,
-
                 "production_approval": False,
             }
         )
 
     report = {
         "experiment_id": experiment_id,
-
         "data_purpose": "DEVELOPMENT_TEST",
-
         "source_origin": "SYNTHETIC",
-
         "random_seed": random_seed,
-
-        "dataset_examples": (
-            dataset.total_examples
-        ),
-
-        "trained_models": (
-            training_result.trained_models
-        ),
-
-        "validation_selected_models": (
-            training_result.selected_models
-        ),
-
-        "independently_evaluated_models": (
-            test_result.evaluated_models
-        ),
-
-        "passed_test_models": (
-            test_result.passed_models
-        ),
-
+        "dataset_examples": (dataset.total_examples),
+        "trained_models": (training_result.trained_models),
+        "validation_selected_models": (training_result.selected_models),
+        "independently_evaluated_models": (test_result.evaluated_models),
+        "passed_test_models": (test_result.passed_models),
         "saved_models": len(artifacts),
-
         "runtime_versions": runtime_versions(),
-
-        "ml_config": (
-            forecaster.config.model_dump(
-                mode="json"
-            )
-        ),
-
-        "split_config": (
-            splitter.config.model_dump(
-                mode="json"
-            )
-        ),
-
-        "sensor_registry": (
-            registry.config.model_dump(
-                mode="json"
-            )
-        ),
-
-        "dataset_manifest_sha256": (
-            sha256_file(dataset_manifest)
-        ),
-
+        "ml_config": (forecaster.config.model_dump(mode="json")),
+        "split_config": (splitter.config.model_dump(mode="json")),
+        "sensor_registry": (registry.config.model_dump(mode="json")),
+        "dataset_manifest_sha256": (sha256_file(dataset_manifest)),
         "artifacts": artifacts,
-
         "production_approval": False,
     }
 
-    report_path = (
-        output_directory
-        / "experiment_report.json"
-    )
+    report_path = output_directory / "experiment_report.json"
 
     write_json(
         report_path,
@@ -331,11 +236,7 @@ def run_demo_experiment(
 def main() -> None:
     """Run the development experiment from the CLI."""
 
-    parser = argparse.ArgumentParser(
-        description=(
-            "GeoNex C3 synthetic research experiment"
-        )
-    )
+    parser = argparse.ArgumentParser(description=("GeoNex C3 synthetic research experiment"))
 
     parser.add_argument(
         "--output-root",
@@ -364,11 +265,7 @@ def main() -> None:
 
     print(
         json.dumps(
-            json.loads(
-                report_path.read_text(
-                    encoding="utf-8"
-                )
-            ),
+            json.loads(report_path.read_text(encoding="utf-8")),
             indent=4,
         )
     )
