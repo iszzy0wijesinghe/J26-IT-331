@@ -1,0 +1,13 @@
+{
+    "baseline_version": "1.0.0",
+    "enabled_models": [
+        "persistence",
+        "linear_trend",
+        "rolling_mean"
+    ],
+    "rolling_mean_window_seconds": 3600,
+    "maximum_measurement_age_seconds": 3600,
+    "maximum_trend_horizon_seconds": 21600,
+    "minimum_trend_points": 2,
+    "clip_to_family_bounds": true
+}

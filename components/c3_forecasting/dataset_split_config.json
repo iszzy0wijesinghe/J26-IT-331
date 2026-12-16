@@ -1,0 +1,10 @@
+
+{
+    "split_version": "1.0.0",
+    "train_fraction": 0.70,
+    "validation_fraction": 0.15,
+    "test_fraction": 0.15,
+    "embargo_seconds": 0,
+    "minimum_examples_per_split": 1,
+    "purge_cross_boundary_targets": true
+}
