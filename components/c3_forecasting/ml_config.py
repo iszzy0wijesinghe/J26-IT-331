@@ -1,3 +1,4 @@
+
 """Configuration for GeoNex C3 trainable forecasting models."""
 
 import json
@@ -12,14 +13,32 @@ from pydantic import (
     field_validator,
 )
 
-DEFAULT_ML_CONFIG_PATH = Path(__file__).resolve().parent / "ml_config.json"
+DEFAULT_ML_CONFIG_PATH = (
+    Path(__file__).resolve().parent / "ml_config.json"
+)
 
 
 MLModelName = Literal[
     "ridge",
     "random_forest",
     "hist_gradient_boosting",
+    "residual_ridge",
+    "residual_random_forest",
+    "residual_hist_gradient_boosting",
 ]
+
+
+RESIDUAL_MODEL_NAMES = frozenset({
+    "residual_ridge",
+    "residual_random_forest",
+    "residual_hist_gradient_boosting",
+})
+
+
+def is_residual_model(model_name: str) -> bool:
+    """Identify models that predict measurement changes."""
+
+    return model_name in RESIDUAL_MODEL_NAMES
 
 
 class MLConfig(BaseModel):
@@ -134,10 +153,14 @@ class MLConfig(BaseModel):
     ) -> tuple[MLModelName, ...]:
 
         if not models:
-            raise ValueError("At least one ML model is required")
+            raise ValueError(
+                "At least one ML model is required"
+            )
 
         if len(models) != len(set(models)):
-            raise ValueError("Duplicate ML model names")
+            raise ValueError(
+                "Duplicate ML model names"
+            )
 
         return models
 
@@ -147,10 +170,16 @@ def load_ml_config(
 ) -> MLConfig:
     """Load ML training configuration."""
 
-    config_path = Path(path) if path is not None else DEFAULT_ML_CONFIG_PATH
+    config_path = (
+        Path(path)
+        if path is not None
+        else DEFAULT_ML_CONFIG_PATH
+    )
 
     with config_path.open(
         "r",
         encoding="utf-8",
     ) as file:
-        return MLConfig.model_validate(json.load(file))
+        return MLConfig.model_validate(
+            json.load(file)
+        )

@@ -1,3 +1,4 @@
+
 """Trainable sensor forecasting models for GeoNex C3."""
 
 import math
@@ -28,6 +29,7 @@ from components.c3_forecasting.feature_engineering import (
 from components.c3_forecasting.ml_config import (
     MLConfig,
     MLModelName,
+    is_residual_model,
     load_ml_config,
 )
 from components.c3_forecasting.sensor_registry import (
@@ -94,7 +96,10 @@ class MLPrediction:
     @property
     def is_available(self) -> bool:
 
-        return self.status == ForecastStatus.AVAILABLE and self.predicted_value is not None
+        return (
+            self.status == ForecastStatus.AVAILABLE
+            and self.predicted_value is not None
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,7 +146,9 @@ def select_feature_columns(
     """Select usable features using training data only."""
 
     if not examples:
-        raise ValueError("Cannot select features from an empty dataset")
+        raise ValueError(
+            "Cannot select features from an empty dataset"
+        )
 
     all_names = set()
 
@@ -151,12 +158,23 @@ def select_feature_columns(
     columns = []
 
     for name in sorted(all_names):
+
         if not allowed_feature_name(name):
-            raise ValueError(f"Unexpected ML input feature: {name}")
+            raise ValueError(
+                f"Unexpected ML input feature: {name}"
+            )
 
-        valid_values = [finite_feature(example.features.get(name)) for example in examples]
+        valid_values = [
+            finite_feature(
+                example.features.get(name)
+            )
+            for example in examples
+        ]
 
-        valid_count = sum(value is not None for value in valid_values)
+        valid_count = sum(
+            value is not None
+            for value in valid_values
+        )
 
         fraction = valid_count / len(examples)
 
@@ -178,12 +196,18 @@ def build_feature_matrix(
     matrix = []
 
     for features in feature_rows:
+
         row = []
 
         for column in feature_columns:
-            value = finite_feature(features.get(column))
 
-            row.append(np.nan if value is None else value)
+            value = finite_feature(
+                features.get(column)
+            )
+
+            row.append(
+                np.nan if value is None else value
+            )
 
         matrix.append(row)
 
@@ -202,9 +226,15 @@ def quality_status(
 ) -> ForecastStatus:
     """Apply minimum evidence quality requirements."""
 
-    latest = finite_feature(features.get("sensor__latest_value"))
+    latest = finite_feature(
+        features.get("sensor__latest_value")
+    )
 
-    age = finite_feature(features.get("sensor__latest_value_age_seconds"))
+    age = finite_feature(
+        features.get(
+            "sensor__latest_value_age_seconds"
+        )
+    )
 
     if latest is None or age is None:
         return ForecastStatus.INSUFFICIENT_DATA
@@ -215,10 +245,75 @@ def quality_status(
     if age > maximum_age_seconds:
         return ForecastStatus.STALE_DATA
 
-    if features.get("sensor__latest_evidence_missing") != 0:
+    if (
+        features.get(
+            "sensor__latest_evidence_missing"
+        )
+        != 0
+    ):
         return ForecastStatus.INSUFFICIENT_DATA
 
     return ForecastStatus.AVAILABLE
+
+
+def build_training_targets(
+    model_name: MLModelName,
+    examples: Sequence[TrainingExample],
+) -> np.ndarray:
+    """Create absolute or residual supervised targets."""
+
+    targets = []
+
+    residual = is_residual_model(model_name)
+
+    for example in examples:
+
+        target = float(example.target_value)
+
+        if not math.isfinite(target):
+            raise ValueError(
+                "Non-finite training target"
+            )
+
+        if residual:
+
+            latest = finite_feature(
+                example.features.get(
+                    "sensor__latest_value"
+                )
+            )
+
+            if latest is None:
+                raise ValueError(
+                    "Residual target requires a latest value"
+                )
+
+            target -= latest
+
+        if not math.isfinite(target):
+            raise ValueError(
+                "Non-finite transformed training target"
+            )
+
+        targets.append(target)
+
+    return np.asarray(
+        targets,
+        dtype=np.float64,
+    )
+
+
+def reconstruct_prediction(
+    model_name: MLModelName,
+    prediction: float,
+    latest_value: float,
+) -> float:
+    """Convert the estimator output into a physical value."""
+
+    if is_residual_model(model_name):
+        return latest_value + prediction
+
+    return prediction
 
 
 class MLForecaster:
@@ -232,14 +327,25 @@ class MLForecaster:
 
         self.registry = registry
 
-        self.config = config if config is not None else load_ml_config()
+        self.config = (
+            config
+            if config is not None
+            else load_ml_config()
+        )
 
     def _create_estimator(
         self,
         model_name: MLModelName,
     ) -> Pipeline:
 
-        if model_name == "ridge":
+        estimator_name = (
+            model_name.removeprefix("residual_")
+            if is_residual_model(model_name)
+            else model_name
+        )
+
+        if estimator_name == "ridge":
+
             return Pipeline(
                 [
                     (
@@ -262,7 +368,8 @@ class MLForecaster:
                 ]
             )
 
-        if model_name == "random_forest":
+        if estimator_name == "random_forest":
+
             return Pipeline(
                 [
                     (
@@ -275,34 +382,62 @@ class MLForecaster:
                     (
                         "model",
                         RandomForestRegressor(
-                            n_estimators=(self.config.random_forest_estimators),
-                            max_depth=(self.config.random_forest_max_depth),
-                            min_samples_leaf=(self.config.random_forest_min_samples_leaf),
-                            random_state=(self.config.random_seed),
+                            n_estimators=(
+                                self.config
+                                .random_forest_estimators
+                            ),
+                            max_depth=(
+                                self.config
+                                .random_forest_max_depth
+                            ),
+                            min_samples_leaf=(
+                                self.config
+                                .random_forest_min_samples_leaf
+                            ),
+                            random_state=(
+                                self.config.random_seed
+                            ),
                             n_jobs=1,
                         ),
                     ),
                 ]
             )
 
-        if model_name == "hist_gradient_boosting":
+        if estimator_name == "hist_gradient_boosting":
+
             return Pipeline(
                 [
                     (
                         "model",
                         HistGradientBoostingRegressor(
-                            max_iter=(self.config.gradient_boosting_iterations),
-                            learning_rate=(self.config.gradient_boosting_learning_rate),
-                            max_leaf_nodes=(self.config.gradient_boosting_max_leaf_nodes),
-                            min_samples_leaf=(self.config.gradient_boosting_min_samples_leaf),
-                            random_state=(self.config.random_seed),
+                            max_iter=(
+                                self.config
+                                .gradient_boosting_iterations
+                            ),
+                            learning_rate=(
+                                self.config
+                                .gradient_boosting_learning_rate
+                            ),
+                            max_leaf_nodes=(
+                                self.config
+                                .gradient_boosting_max_leaf_nodes
+                            ),
+                            min_samples_leaf=(
+                                self.config
+                                .gradient_boosting_min_samples_leaf
+                            ),
+                            random_state=(
+                                self.config.random_seed
+                            ),
                             early_stopping=False,
                         ),
                     ),
                 ]
             )
 
-        raise ValueError(f"Unknown ML model: {model_name}")
+        raise ValueError(
+            f"Unknown ML model: {model_name}"
+        )
 
     def fit(
         self,
@@ -312,54 +447,95 @@ class MLForecaster:
         """Fit one model using training examples only."""
 
         if model_name not in self.config.enabled_models:
-            raise ValueError(f"ML model is not enabled: {model_name}")
+            raise ValueError(
+                f"ML model is not enabled: {model_name}"
+            )
 
         if not examples:
-            raise ValueError("Training examples are empty")
+            raise ValueError(
+                "Training examples are empty"
+            )
 
-        group = MLTrainingGroup.from_example(examples[0])
+        group = MLTrainingGroup.from_example(
+            examples[0]
+        )
 
-        family = self.registry.get_family(group.family)
+        family = self.registry.get_family(
+            group.family
+        )
 
         if group.registry_version != self.registry.version:
-            raise ValueError("Training registry version mismatch")
+            raise ValueError(
+                "Training registry version mismatch"
+            )
 
         if group.canonical_unit != family.canonical_unit:
-            raise ValueError("Training measurement unit mismatch")
+            raise ValueError(
+                "Training measurement unit mismatch"
+            )
 
         if family.measurement_kind not in {
             "instantaneous",
             "rate",
         }:
-            raise ValueError("Unsupported measurement kind for generic ML forecasting")
+            raise ValueError(
+                "Unsupported measurement kind "
+                "for generic ML forecasting"
+            )
 
         eligible = []
 
         seen_origins = set()
 
         for example in examples:
+
             if MLTrainingGroup.from_example(example) != group:
-                raise ValueError("Mixed ML training groups")
+                raise ValueError(
+                    "Mixed ML training groups"
+                )
 
             if example.forecast_origin in seen_origins:
-                raise ValueError("Duplicate training forecast origin")
+                raise ValueError(
+                    "Duplicate training forecast origin"
+                )
 
-            seen_origins.add(example.forecast_origin)
+            seen_origins.add(
+                example.forecast_origin
+            )
 
             if example.target_event_id in example.input_event_ids:
-                raise ValueError("Target evidence appears in inputs")
+                raise ValueError(
+                    "Target evidence appears in inputs"
+                )
 
-            if example.features.get("horizon_seconds") != group.horizon_seconds:
-                raise ValueError("Training horizon mismatch")
+            if (
+                example.features.get("horizon_seconds")
+                != group.horizon_seconds
+            ):
+                raise ValueError(
+                    "Training horizon mismatch"
+                )
 
             if not math.isfinite(example.target_value):
-                raise ValueError("Non-finite training target")
+                raise ValueError(
+                    "Non-finite training target"
+                )
 
-            if family.minimum is not None and example.target_value < family.minimum:
-                raise ValueError("Training target below family minimum")
+            if (
+                family.minimum is not None
+                and example.target_value < family.minimum
+            ):
+                raise ValueError(
+                    "Training target below family minimum"
+                )
 
-            if family.maximum is not None and example.target_value > family.maximum:
-                raise ValueError("Training target above family maximum")
+            if (
+                family.maximum is not None
+                and example.target_value > family.maximum
+            ):
+                raise ValueError(
+                    "Training target above family maximum"
+                )
 
             status = quality_status(
                 example.features,
@@ -369,23 +545,43 @@ class MLForecaster:
             if status != ForecastStatus.AVAILABLE:
                 continue
 
-            latest = example.features["sensor__latest_value"]
+            latest = finite_feature(
+                example.features.get(
+                    "sensor__latest_value"
+                )
+            )
 
-            if family.minimum is not None and latest < family.minimum:
+            if latest is None:
                 continue
 
-            if family.maximum is not None and latest > family.maximum:
+            if (
+                family.minimum is not None
+                and latest < family.minimum
+            ):
+                continue
+
+            if (
+                family.maximum is not None
+                and latest > family.maximum
+            ):
                 continue
 
             eligible.append(example)
 
         if len(eligible) < self.config.minimum_training_examples:
-            raise ValueError("Insufficient eligible training examples")
+            raise ValueError(
+                "Insufficient eligible training examples"
+            )
 
-        unique_origins = {example.forecast_origin for example in eligible}
+        unique_origins = {
+            example.forecast_origin
+            for example in eligible
+        }
 
         if len(unique_origins) < self.config.minimum_training_origins:
-            raise ValueError("Insufficient unique training origins")
+            raise ValueError(
+                "Insufficient unique training origins"
+            )
 
         feature_columns = select_feature_columns(
             eligible,
@@ -393,16 +589,21 @@ class MLForecaster:
         )
 
         matrix = build_feature_matrix(
-            [example.features for example in eligible],
+            [
+                example.features
+                for example in eligible
+            ],
             feature_columns,
         )
 
-        targets = np.asarray(
-            [example.target_value for example in eligible],
-            dtype=np.float64,
+        targets = build_training_targets(
+            model_name,
+            eligible,
         )
 
-        estimator = self._create_estimator(model_name)
+        estimator = self._create_estimator(
+            model_name
+        )
 
         estimator.fit(
             matrix,
@@ -461,7 +662,10 @@ class MLForecaster:
                 "Active registry version mismatch",
             )
 
-        if features.get("horizon_seconds") != group.horizon_seconds:
+        if (
+            features.get("horizon_seconds")
+            != group.horizon_seconds
+        ):
             return unavailable(
                 ForecastStatus.INVALID_INPUT,
                 "Prediction horizon mismatch",
@@ -478,15 +682,31 @@ class MLForecaster:
                 "Evidence quality requirements not met",
             )
 
-        latest = features["sensor__latest_value"]
+        latest = finite_feature(
+            features.get(
+                "sensor__latest_value"
+            )
+        )
 
-        if model.minimum is not None and latest < model.minimum:
+        if latest is None:
+            return unavailable(
+                ForecastStatus.INSUFFICIENT_DATA,
+                "Latest measurement is unavailable",
+            )
+
+        if (
+            model.minimum is not None
+            and latest < model.minimum
+        ):
             return unavailable(
                 ForecastStatus.INVALID_INPUT,
                 "Latest value below family minimum",
             )
 
-        if model.maximum is not None and latest > model.maximum:
+        if (
+            model.maximum is not None
+            and latest > model.maximum
+        ):
             return unavailable(
                 ForecastStatus.INVALID_INPUT,
                 "Latest value above family maximum",
@@ -497,17 +717,32 @@ class MLForecaster:
             model.feature_columns,
         )
 
-        prediction = float(model.estimator.predict(matrix)[0])
+        estimator_output = float(
+            model.estimator.predict(matrix)[0]
+        )
 
-        if not math.isfinite(prediction):
+        if not math.isfinite(estimator_output):
             return unavailable(
                 ForecastStatus.INVALID_INPUT,
                 "Non-finite ML prediction",
             )
 
+        prediction = reconstruct_prediction(
+            model.model_name,
+            estimator_output,
+            latest,
+        )
+
+        if not math.isfinite(prediction):
+            return unavailable(
+                ForecastStatus.INVALID_INPUT,
+                "Non-finite reconstructed prediction",
+            )
+
         raw_prediction = prediction
 
         if model.config.clip_to_family_bounds:
+
             if model.minimum is not None:
                 prediction = max(
                     model.minimum,
@@ -520,8 +755,12 @@ class MLForecaster:
                     prediction,
                 )
 
-        elif (model.minimum is not None and prediction < model.minimum) or (
-            model.maximum is not None and prediction > model.maximum
+        elif (
+            model.minimum is not None
+            and prediction < model.minimum
+        ) or (
+            model.maximum is not None
+            and prediction > model.maximum
         ):
             return unavailable(
                 ForecastStatus.INVALID_INPUT,
@@ -535,5 +774,7 @@ class MLForecaster:
             status=ForecastStatus.AVAILABLE,
             predicted_value=prediction,
             raw_predicted_value=raw_prediction,
-            was_clipped=(prediction != raw_prediction),
+            was_clipped=(
+                prediction != raw_prediction
+            ),
         )
