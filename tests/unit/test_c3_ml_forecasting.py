@@ -1,4 +1,3 @@
-
 """Tests for GeoNex C3 trainable forecasting models."""
 
 from dataclasses import replace
@@ -43,17 +42,11 @@ def make_config(**overrides):
     data.update(
         {
             "minimum_training_examples": 10,
-
             "minimum_training_origins": 10,
-
             "minimum_validation_examples": 3,
-
             "minimum_validation_origins": 3,
-
             "random_forest_estimators": 10,
-
             "gradient_boosting_iterations": 15,
-
             "gradient_boosting_min_samples_leaf": 3,
         }
     )
@@ -75,10 +68,7 @@ def dataset():
 @pytest.fixture(scope="module")
 def split(dataset):
 
-    return (
-        ChronologicalDatasetSplitter()
-        .split(dataset)
-    )
+    return ChronologicalDatasetSplitter().split(dataset)
 
 
 @pytest.fixture(scope="module")
@@ -109,7 +99,6 @@ def test_default_configuration():
 def test_duplicate_models_rejected():
 
     with pytest.raises(ValidationError):
-
         make_config(
             enabled_models=[
                 "ridge",
@@ -121,20 +110,14 @@ def test_duplicate_models_rejected():
 def test_invalid_training_minimum():
 
     with pytest.raises(ValidationError):
-
-        make_config(
-            minimum_training_examples=1
-        )
+        make_config(minimum_training_examples=1)
 
 
 def test_demo_dataset_size(dataset):
 
     assert dataset.total_examples == 120
 
-    assert (
-        dataset.source_origin
-        == SourceOrigin.SYNTHETIC
-    )
+    assert dataset.source_origin == SourceOrigin.SYNTHETIC
 
 
 def test_demo_reproducibility():
@@ -148,10 +131,7 @@ def test_demo_reproducibility():
 
 def test_demo_targets_within_bounds(dataset):
 
-    assert all(
-        0.0 <= example.target_value <= 1.0
-        for example in dataset.examples
-    )
+    assert all(0.0 <= example.target_value <= 1.0 for example in dataset.examples)
 
 
 def test_feature_selection(split):
@@ -182,7 +162,6 @@ def test_invalid_feature_name(split):
     )
 
     with pytest.raises(ValueError):
-
         select_feature_columns(
             [example],
             0.1,
@@ -195,7 +174,6 @@ def test_matrix_missing_values():
         [
             {
                 "sensor__latest_value": 0.5,
-
                 "sensor__optional": None,
             }
         ],
@@ -235,12 +213,8 @@ def test_fit_and_predict(
 
     result = forecaster.predict(
         model,
-
         features=example.features,
-
-        group=MLTrainingGroup.from_example(
-            example
-        ),
+        group=MLTrainingGroup.from_example(example),
     )
 
     assert result.is_available
@@ -252,14 +226,9 @@ def test_training_schema_preserved(
     fitted_ridge,
 ):
 
-    assert (
-        "sensor__always_missing"
-        not in fitted_ridge.feature_columns
-    )
+    assert "sensor__always_missing" not in fitted_ridge.feature_columns
 
-    assert len(
-        fitted_ridge.feature_columns
-    ) == 14
+    assert len(fitted_ridge.feature_columns) == 14
 
 
 def test_insufficient_training_data(
@@ -268,7 +237,6 @@ def test_insufficient_training_data(
 ):
 
     with pytest.raises(ValueError):
-
         forecaster.fit(
             "ridge",
             split.train.examples[:2],
@@ -280,9 +248,7 @@ def test_mixed_training_groups(
     split,
 ):
 
-    examples = list(
-        split.train.examples
-    )
+    examples = list(split.train.examples)
 
     examples[0] = replace(
         examples[0],
@@ -290,7 +256,6 @@ def test_mixed_training_groups(
     )
 
     with pytest.raises(ValueError):
-
         forecaster.fit(
             "ridge",
             examples,
@@ -302,14 +267,11 @@ def test_duplicate_training_origin(
     split,
 ):
 
-    examples = list(
-        split.train.examples
-    )
+    examples = list(split.train.examples)
 
     examples.append(examples[0])
 
     with pytest.raises(ValueError):
-
         forecaster.fit(
             "ridge",
             examples,
@@ -321,20 +283,14 @@ def test_training_target_leakage(
     split,
 ):
 
-    examples = list(
-        split.train.examples
-    )
+    examples = list(split.train.examples)
 
     examples[0] = replace(
         examples[0],
-
-        input_event_ids=(
-            examples[0].target_event_id,
-        ),
+        input_event_ids=(examples[0].target_event_id,),
     )
 
     with pytest.raises(ValueError):
-
         forecaster.fit(
             "ridge",
             examples,
@@ -350,9 +306,7 @@ def test_wrong_prediction_group(
     example = split.validation.examples[0]
 
     group = replace(
-        MLTrainingGroup.from_example(
-            example
-        ),
+        MLTrainingGroup.from_example(example),
         zone_id="OTHER-ZONE",
     )
 
@@ -362,10 +316,7 @@ def test_wrong_prediction_group(
         group=group,
     )
 
-    assert (
-        prediction.status
-        == ForecastStatus.INVALID_INPUT
-    )
+    assert prediction.status == ForecastStatus.INVALID_INPUT
 
 
 def test_wrong_prediction_horizon(
@@ -382,12 +333,8 @@ def test_wrong_prediction_horizon(
 
     result = forecaster.predict(
         fitted_ridge,
-
         features=features,
-
-        group=MLTrainingGroup.from_example(
-            example
-        ),
+        group=MLTrainingGroup.from_example(example),
     )
 
     assert not result.is_available
@@ -403,24 +350,15 @@ def test_stale_prediction_rejected(
 
     features = dict(example.features)
 
-    features[
-        "sensor__latest_value_age_seconds"
-    ] = 7200.0
+    features["sensor__latest_value_age_seconds"] = 7200.0
 
     result = forecaster.predict(
         fitted_ridge,
-
         features=features,
-
-        group=MLTrainingGroup.from_example(
-            example
-        ),
+        group=MLTrainingGroup.from_example(example),
     )
 
-    assert (
-        result.status
-        == ForecastStatus.STALE_DATA
-    )
+    assert result.status == ForecastStatus.STALE_DATA
 
 
 def test_missing_latest_value(
@@ -437,12 +375,8 @@ def test_missing_latest_value(
 
     result = forecaster.predict(
         fitted_ridge,
-
         features=features,
-
-        group=MLTrainingGroup.from_example(
-            example
-        ),
+        group=MLTrainingGroup.from_example(example),
     )
 
     assert not result.is_available
@@ -458,18 +392,12 @@ def test_missing_optional_feature(
 
     features = dict(example.features)
 
-    features[
-        "context__humidity__mean"
-    ] = None
+    features["context__humidity__mean"] = None
 
     result = forecaster.predict(
         fitted_ridge,
-
         features=features,
-
-        group=MLTrainingGroup.from_example(
-            example
-        ),
+        group=MLTrainingGroup.from_example(example),
     )
 
     assert result.is_available
@@ -480,9 +408,7 @@ def test_invalid_training_target(
     split,
 ):
 
-    examples = list(
-        split.train.examples
-    )
+    examples = list(split.train.examples)
 
     examples[0] = replace(
         examples[0],
@@ -490,7 +416,6 @@ def test_invalid_training_target(
     )
 
     with pytest.raises(ValueError):
-
         forecaster.fit(
             "ridge",
             examples,
@@ -502,31 +427,15 @@ def test_imputer_fitted_on_training_only(
     split,
 ):
 
-    index = (
-        fitted_ridge.feature_columns.index(
-            "sensor__latest_value"
-        )
-    )
+    index = fitted_ridge.feature_columns.index("sensor__latest_value")
 
     expected_median = np.median(
-        [
-            example.features[
-                "sensor__latest_value"
-            ]
-            for example
-            in split.train.examples
-        ]
+        [example.features["sensor__latest_value"] for example in split.train.examples]
     )
 
-    actual_median = (
-        fitted_ridge.estimator
-        .named_steps["imputer"]
-        .statistics_[index]
-    )
+    actual_median = fitted_ridge.estimator.named_steps["imputer"].statistics_[index]
 
-    assert actual_median == pytest.approx(
-        expected_median
-    )
+    assert actual_median == pytest.approx(expected_median)
 
 
 def test_ml_training_manager(
@@ -536,10 +445,7 @@ def test_ml_training_manager(
 
     manager = MLTrainingManager(
         forecaster=forecaster,
-
-        baseline=BaselineForecaster(
-            registry=forecaster.registry
-        ),
+        baseline=BaselineForecaster(registry=forecaster.registry),
     )
 
     result = manager.train(split)
@@ -558,15 +464,10 @@ def test_training_summary(
 
     manager = MLTrainingManager(
         forecaster=forecaster,
-
-        baseline=BaselineForecaster(
-            registry=forecaster.registry
-        ),
+        baseline=BaselineForecaster(registry=forecaster.registry),
     )
 
-    summary = manager.train(
-        split
-    ).summary()
+    summary = manager.train(split).summary()
 
     assert summary["trained_models"] == 3
 
@@ -581,18 +482,12 @@ def test_insufficient_validation_data(
 
     engine = MLForecaster(
         registry=registry,
-
-        config=make_config(
-            minimum_validation_examples=1000
-        ),
+        config=make_config(minimum_validation_examples=1000),
     )
 
     manager = MLTrainingManager(
         forecaster=engine,
-
-        baseline=BaselineForecaster(
-            registry=registry
-        ),
+        baseline=BaselineForecaster(registry=registry),
     )
 
     result = manager.train(split)
@@ -609,24 +504,19 @@ def test_test_partition_not_used(
 
     manager = MLTrainingManager(
         forecaster=forecaster,
-
-        baseline=BaselineForecaster(
-            registry=forecaster.registry
-        ),
+        baseline=BaselineForecaster(registry=forecaster.registry),
     )
 
     original = manager.train(split)
 
     modified_test = replace(
         split.test,
-
         examples=tuple(
             replace(
                 example,
                 target_value=999.0,
             )
-            for example
-            in split.test.examples
+            for example in split.test.examples
         ),
     )
 
@@ -635,11 +525,6 @@ def test_test_partition_not_used(
         test=modified_test,
     )
 
-    modified = manager.train(
-        modified_split
-    )
+    modified = manager.train(modified_split)
 
-    assert (
-        original.summary()
-        == modified.summary()
-    )
+    assert original.summary() == modified.summary()

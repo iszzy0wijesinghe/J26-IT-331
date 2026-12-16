@@ -1,4 +1,3 @@
-
 """Configuration for GeoNex C3 trainable forecasting models."""
 
 import json
@@ -13,11 +12,7 @@ from pydantic import (
     field_validator,
 )
 
-
-DEFAULT_ML_CONFIG_PATH = (
-    Path(__file__).resolve().parent
-    / "ml_config.json"
-)
+DEFAULT_ML_CONFIG_PATH = Path(__file__).resolve().parent / "ml_config.json"
 
 
 MLModelName = Literal[
@@ -139,14 +134,10 @@ class MLConfig(BaseModel):
     ) -> tuple[MLModelName, ...]:
 
         if not models:
-            raise ValueError(
-                "At least one ML model is required"
-            )
+            raise ValueError("At least one ML model is required")
 
         if len(models) != len(set(models)):
-            raise ValueError(
-                "Duplicate ML model names"
-            )
+            raise ValueError("Duplicate ML model names")
 
         return models
 
@@ -156,17 +147,10 @@ def load_ml_config(
 ) -> MLConfig:
     """Load ML training configuration."""
 
-    config_path = (
-        Path(path)
-        if path is not None
-        else DEFAULT_ML_CONFIG_PATH
-    )
+    config_path = Path(path) if path is not None else DEFAULT_ML_CONFIG_PATH
 
     with config_path.open(
         "r",
         encoding="utf-8",
     ) as file:
-
-        return MLConfig.model_validate(
-            json.load(file)
-        )
+        return MLConfig.model_validate(json.load(file))
