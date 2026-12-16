@@ -1,4 +1,3 @@
-
 """Reference sensor forecasting algorithms for GeoNex C3."""
 
 import math
@@ -53,10 +52,7 @@ class BaselinePrediction:
     @property
     def is_available(self) -> bool:
 
-        return (
-            self.status == ForecastStatus.AVAILABLE
-            and self.predicted_value is not None
-        )
+        return self.status == ForecastStatus.AVAILABLE and self.predicted_value is not None
 
 
 def finite_feature(
@@ -90,11 +86,7 @@ class BaselineForecaster:
 
         self.registry = registry
 
-        self.config = (
-            config
-            if config is not None
-            else load_baseline_config()
-        )
+        self.config = config if config is not None else load_baseline_config()
 
     def _unavailable(
         self,
@@ -109,23 +101,14 @@ class BaselineForecaster:
 
         return BaselinePrediction(
             model_name=model_name,
-
-            model_version=(
-                self.config.baseline_version
-            ),
-
+            model_version=(self.config.baseline_version),
             family=family,
             canonical_unit=unit,
-
             horizon_seconds=horizon,
-
             status=status,
-
             predicted_value=None,
             raw_predicted_value=None,
-
             was_clipped=False,
-
             reason=reason,
         )
 
@@ -144,18 +127,14 @@ class BaselineForecaster:
         """
 
         if model_name not in self.config.enabled_models:
-            raise ValueError(
-                f"Baseline model is not enabled: {model_name}"
-            )
+            raise ValueError(f"Baseline model is not enabled: {model_name}")
 
         if (
             isinstance(horizon_seconds, bool)
             or not isinstance(horizon_seconds, int)
             or horizon_seconds <= 0
         ):
-            raise ValueError(
-                "Prediction horizon must be a positive integer"
-            )
+            raise ValueError("Prediction horizon must be a positive integer")
 
         definition = self.registry.get_family(family)
 
@@ -175,73 +154,48 @@ class BaselineForecaster:
                 reason=reason,
             )
 
-        latest = finite_feature(
-            features.get("latest_value")
-        )
+        latest = finite_feature(features.get("latest_value"))
 
-        age = finite_feature(
-            features.get(
-                "latest_value_age_seconds"
-            )
-        )
+        age = finite_feature(features.get("latest_value_age_seconds"))
 
         if latest is None or age is None:
-
             return unavailable(
                 ForecastStatus.INSUFFICIENT_DATA,
                 "No eligible latest measurement",
             )
 
         if age < 0:
-
             return unavailable(
                 ForecastStatus.INVALID_INPUT,
                 "Measurement age cannot be negative",
             )
 
-        if (
-            definition.minimum is not None
-            and latest < definition.minimum
-        ):
-
+        if definition.minimum is not None and latest < definition.minimum:
             return unavailable(
                 ForecastStatus.INVALID_INPUT,
                 "Latest value below family minimum",
             )
 
-        if (
-            definition.maximum is not None
-            and latest > definition.maximum
-        ):
-
+        if definition.maximum is not None and latest > definition.maximum:
             return unavailable(
                 ForecastStatus.INVALID_INPUT,
                 "Latest value above family maximum",
             )
 
-        if (
-            age
-            > self.config.maximum_measurement_age_seconds
-        ):
-
+        if age > self.config.maximum_measurement_age_seconds:
             return unavailable(
                 ForecastStatus.STALE_DATA,
                 "Latest eligible measurement is too old",
             )
 
-        if features.get(
-            "latest_evidence_missing"
-        ) != 0:
-
+        if features.get("latest_evidence_missing") != 0:
             return unavailable(
                 ForecastStatus.INSUFFICIENT_DATA,
                 "Most recent evidence is degraded or unavailable",
             )
 
         if definition.measurement_kind != "instantaneous":
-
             if definition.measurement_kind != "rate":
-
                 return unavailable(
                     ForecastStatus.INVALID_INPUT,
                     "Interval totals and cumulative counters "
@@ -251,32 +205,20 @@ class BaselineForecaster:
         raw_prediction = None
 
         if model_name == "persistence":
-
             raw_prediction = latest
 
         elif model_name == "linear_trend":
-
-            if (
-                horizon_seconds + age
-                > self.config.maximum_trend_horizon_seconds
-            ):
-
+            if horizon_seconds + age > self.config.maximum_trend_horizon_seconds:
                 return unavailable(
                     ForecastStatus.UNSUPPORTED_HORIZON,
                     "Linear extrapolation limit exceeded",
                 )
 
-            rate = finite_feature(
-                features.get("change_per_hour")
-            )
+            rate = finite_feature(features.get("change_per_hour"))
 
-            count = finite_feature(
-                features.get("eligible_evidence_count")
-            )
+            count = finite_feature(features.get("eligible_evidence_count"))
 
-            gap = finite_feature(
-                features.get("eligible_time_gap_seconds")
-            )
+            gap = finite_feature(features.get("eligible_time_gap_seconds"))
 
             if (
                 rate is None
@@ -285,46 +227,30 @@ class BaselineForecaster:
                 or gap <= 0
                 or count < self.config.minimum_trend_points
             ):
-
                 return unavailable(
                     ForecastStatus.INSUFFICIENT_DATA,
                     "Insufficient observations for trend extrapolation",
                 )
 
-            hours = (
-                horizon_seconds + age
-            ) / 3600.0
+            hours = (horizon_seconds + age) / 3600.0
 
             raw_prediction = latest + rate * hours
 
         elif model_name == "rolling_mean":
+            window = self.config.rolling_mean_window_seconds
 
-            window = (
-                self.config.rolling_mean_window_seconds
-            )
-
-            raw_prediction = finite_feature(
-                features.get(f"w{window}s_mean")
-            )
+            raw_prediction = finite_feature(features.get(f"w{window}s_mean"))
 
             if raw_prediction is None:
-
                 return unavailable(
                     ForecastStatus.INSUFFICIENT_DATA,
                     "Rolling mean is unavailable",
                 )
 
         else:
+            raise ValueError(f"Unknown baseline model: {model_name}")
 
-            raise ValueError(
-                f"Unknown baseline model: {model_name}"
-            )
-
-        if (
-            raw_prediction is None
-            or not math.isfinite(raw_prediction)
-        ):
-
+        if raw_prediction is None or not math.isfinite(raw_prediction):
             return unavailable(
                 ForecastStatus.INVALID_INPUT,
                 "Non-finite prediction",
@@ -333,32 +259,21 @@ class BaselineForecaster:
         prediction = raw_prediction
 
         if self.config.clip_to_family_bounds:
-
             if definition.minimum is not None:
-
                 prediction = max(
                     definition.minimum,
                     prediction,
                 )
 
             if definition.maximum is not None:
-
                 prediction = min(
                     definition.maximum,
                     prediction,
                 )
 
-        elif (
-            (
-                definition.minimum is not None
-                and prediction < definition.minimum
-            )
-            or (
-                definition.maximum is not None
-                and prediction > definition.maximum
-            )
+        elif (definition.minimum is not None and prediction < definition.minimum) or (
+            definition.maximum is not None and prediction > definition.maximum
         ):
-
             return unavailable(
                 ForecastStatus.INVALID_INPUT,
                 "Prediction outside valid family bounds",
@@ -366,23 +281,13 @@ class BaselineForecaster:
 
         return BaselinePrediction(
             model_name=model_name,
-
-            model_version=(
-                self.config.baseline_version
-            ),
-
+            model_version=(self.config.baseline_version),
             family=family,
-
             canonical_unit=unit,
-
             horizon_seconds=horizon_seconds,
-
             status=ForecastStatus.AVAILABLE,
-
             predicted_value=prediction,
-
             raw_predicted_value=raw_prediction,
-
             was_clipped=prediction != raw_prediction,
         )
 

@@ -1,4 +1,3 @@
-
 """Evaluation of C3 baseline forecasting algorithms."""
 
 from collections import defaultdict
@@ -86,69 +85,27 @@ class BaselineEvaluationResult:
 
         return [
             {
-                "source_origin": (
-                    result.group.source_origin.value
-                ),
-
+                "source_origin": (result.group.source_origin.value),
                 "zone_id": result.group.zone_id,
-
-                "sensor_instance_id": (
-                    result.group.sensor_instance_id
-                ),
-
+                "sensor_instance_id": (result.group.sensor_instance_id),
                 "family": result.group.family,
-
                 "unit": result.group.canonical_unit,
-
-                "calibration_version": (
-                    result.group.calibration_version
-                ),
-
-                "horizon_seconds": (
-                    result.group.horizon_seconds
-                ),
-
+                "calibration_version": (result.group.calibration_version),
+                "horizon_seconds": (result.group.horizon_seconds),
                 "model": result.model_name,
-
-                "total_examples": (
-                    result.metrics.total_examples
-                ),
-
-                "evaluated_examples": (
-                    result.metrics.evaluated_examples
-                ),
-
+                "total_examples": (result.metrics.total_examples),
+                "evaluated_examples": (result.metrics.evaluated_examples),
                 "coverage": result.metrics.coverage,
-
                 "mae": result.metrics.mae,
-
                 "rmse": result.metrics.rmse,
-
                 "bias": result.metrics.bias,
-
-                "maximum_absolute_error": (
-                    result.metrics.maximum_absolute_error
-                ),
-
-                "clipped_predictions": (
-                    result.clipped_predictions
-                ),
-
-                "paired_examples": (
-                    result.paired_examples
-                ),
-
-                "paired_baseline_mae": (
-                    result.paired_baseline_mae
-                ),
-
-                "paired_candidate_mae": (
-                    result.paired_candidate_mae
-                ),
-
+                "maximum_absolute_error": (result.metrics.maximum_absolute_error),
+                "clipped_predictions": (result.clipped_predictions),
+                "paired_examples": (result.paired_examples),
+                "paired_baseline_mae": (result.paired_baseline_mae),
+                "paired_candidate_mae": (result.paired_candidate_mae),
                 "improvement_over_persistence_percent": (
-                    result
-                    .improvement_over_persistence_percent
+                    result.improvement_over_persistence_percent
                 ),
             }
             for result in self.evaluations
@@ -177,7 +134,6 @@ class BaselineEvaluator:
         seen = set()
 
         for example in examples:
-
             key = (
                 example.source_origin,
                 example.zone_id,
@@ -187,76 +143,32 @@ class BaselineEvaluator:
             )
 
             if key in seen:
-
-                raise ValueError(
-                    f"Duplicate evaluation example: {key}"
-                )
+                raise ValueError(f"Duplicate evaluation example: {key}")
 
             seen.add(key)
 
-            if (
-                example.features.get("horizon_seconds")
-                != example.horizon_seconds
-            ):
+            if example.features.get("horizon_seconds") != example.horizon_seconds:
+                raise ValueError("Evaluation horizon metadata mismatch")
 
-                raise ValueError(
-                    "Evaluation horizon metadata mismatch"
-                )
+            if example.target_event_id in example.input_event_ids:
+                raise ValueError("Target evidence appears in model inputs")
 
-            if (
-                example.target_event_id
-                in example.input_event_ids
-            ):
+            if example.registry_version != self.forecaster.registry.version:
+                raise ValueError("Evaluation registry version mismatch")
 
-                raise ValueError(
-                    "Target evidence appears in model inputs"
-                )
+            family = self.forecaster.registry.get_family(example.family)
 
-            if (
-                example.registry_version
-                != self.forecaster.registry.version
-            ):
-
-                raise ValueError(
-                    "Evaluation registry version mismatch"
-                )
-
-            family = (
-                self.forecaster.registry.get_family(
-                    example.family
-                )
-            )
-
-            if (
-                example.canonical_unit
-                != family.canonical_unit
-            ):
-
-                raise ValueError(
-                    "Evaluation target unit mismatch"
-                )
+            if example.canonical_unit != family.canonical_unit:
+                raise ValueError("Evaluation target unit mismatch")
 
             group = EvaluationGroup(
                 source_origin=example.source_origin,
                 zone_id=example.zone_id,
-
-                sensor_instance_id=(
-                    example.sensor_instance_id
-                ),
-
+                sensor_instance_id=(example.sensor_instance_id),
                 family=example.family,
-
-                canonical_unit=(
-                    example.canonical_unit
-                ),
-
-                calibration_version=(
-                    example.calibration_version
-                ),
-
-                horizon_seconds=(
-                    example.horizon_seconds
-                ),
+                canonical_unit=(example.canonical_unit),
+                calibration_version=(example.calibration_version),
+                horizon_seconds=(example.horizon_seconds),
             )
 
             # Strip the sensor feature namespace.
@@ -265,30 +177,19 @@ class BaselineEvaluator:
 
             sensor_features = {
                 name.removeprefix("sensor__"): value
-                for name, value
-                in example.features.items()
+                for name, value in example.features.items()
                 if name.startswith("sensor__")
             }
 
-            predictions = (
-                self.forecaster.predict_all(
-                    features=sensor_features,
-                    family=example.family,
-
-                    horizon_seconds=(
-                        example.horizon_seconds
-                    ),
-                )
+            predictions = self.forecaster.predict_all(
+                features=sensor_features,
+                family=example.family,
+                horizon_seconds=(example.horizon_seconds),
             )
 
-            prediction_map = {
-                prediction.model_name: prediction
-                for prediction in predictions
-            }
+            prediction_map = {prediction.model_name: prediction for prediction in predictions}
 
-            grouped[group].append(
-                (example, prediction_map)
-            )
+            grouped[group].append((example, prediction_map))
 
             all_predictions.extend(
                 EvaluatedPrediction(
@@ -301,21 +202,11 @@ class BaselineEvaluator:
         evaluations = []
 
         for group, items in grouped.items():
-
-            for model_name in (
-                self.forecaster.config.enabled_models
-            ):
-
-                actual = [
-                    example.target_value
-                    for example, _ in items
-                ]
+            for model_name in self.forecaster.config.enabled_models:
+                actual = [example.target_value for example, _ in items]
 
                 predicted = [
-                    prediction_map[
-                        model_name
-                    ].predicted_value
-                    for _, prediction_map in items
+                    prediction_map[model_name].predicted_value for _, prediction_map in items
                 ]
 
                 metrics = calculate_forecast_metrics(
@@ -332,90 +223,53 @@ class BaselineEvaluator:
                 clipped_count = 0
 
                 for example, prediction_map in items:
-
-                    candidate = prediction_map[
-                        model_name
-                    ]
+                    candidate = prediction_map[model_name]
 
                     if candidate.was_clipped:
-
                         clipped_count += 1
 
-                    persistence = prediction_map.get(
-                        "persistence"
-                    )
+                    persistence = prediction_map.get("persistence")
 
                     if (
                         persistence is not None
                         and persistence.is_available
                         and candidate.is_available
                     ):
+                        paired_actual.append(example.target_value)
 
-                        paired_actual.append(
-                            example.target_value
-                        )
+                        paired_baseline.append(persistence.predicted_value)
 
-                        paired_baseline.append(
-                            persistence.predicted_value
-                        )
+                        paired_candidate.append(candidate.predicted_value)
 
-                        paired_candidate.append(
-                            candidate.predicted_value
-                        )
-
-                baseline_metrics = (
-                    calculate_forecast_metrics(
-                        paired_actual,
-                        paired_baseline,
-                    )
+                baseline_metrics = calculate_forecast_metrics(
+                    paired_actual,
+                    paired_baseline,
                 )
 
-                candidate_metrics = (
-                    calculate_forecast_metrics(
-                        paired_actual,
-                        paired_candidate,
-                    )
+                candidate_metrics = calculate_forecast_metrics(
+                    paired_actual,
+                    paired_candidate,
                 )
 
-                improvement = (
-                    calculate_mae_improvement(
-                        baseline_metrics.mae,
-                        candidate_metrics.mae,
-                    )
+                improvement = calculate_mae_improvement(
+                    baseline_metrics.mae,
+                    candidate_metrics.mae,
                 )
 
                 evaluations.append(
                     BaselineEvaluation(
                         group=group,
-
                         model_name=model_name,
-
                         metrics=metrics,
-
-                        clipped_predictions=(
-                            clipped_count
-                        ),
-
-                        paired_examples=len(
-                            paired_actual
-                        ),
-
-                        paired_baseline_mae=(
-                            baseline_metrics.mae
-                        ),
-
-                        paired_candidate_mae=(
-                            candidate_metrics.mae
-                        ),
-
-                        improvement_over_persistence_percent=(
-                            improvement
-                        ),
+                        clipped_predictions=(clipped_count),
+                        paired_examples=len(paired_actual),
+                        paired_baseline_mae=(baseline_metrics.mae),
+                        paired_candidate_mae=(candidate_metrics.mae),
+                        improvement_over_persistence_percent=(improvement),
                     )
                 )
 
         return BaselineEvaluationResult(
             evaluations=tuple(evaluations),
-
             predictions=tuple(all_predictions),
         )

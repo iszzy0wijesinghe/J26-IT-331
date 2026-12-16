@@ -1,4 +1,3 @@
-
 """Tests for GeoNex C3 baseline forecasting and evaluation."""
 
 from dataclasses import replace
@@ -30,9 +29,12 @@ from components.c3_forecasting.sensor_registry import (
 )
 from shared.enums import SourceOrigin
 
-
 ORIGIN = datetime(
-    2026, 1, 1, 8, 0,
+    2026,
+    1,
+    1,
+    8,
+    0,
     tzinfo=UTC,
 )
 
@@ -60,9 +62,7 @@ def make_forecaster(**overrides):
 
     data.update(overrides)
 
-    config = BaselineConfig.model_validate(
-        data
-    )
+    config = BaselineConfig.model_validate(data)
 
     return BaselineForecaster(
         registry=SensorRegistry(),
@@ -79,23 +79,12 @@ def predict(
     forecaster=None,
 ):
 
-    engine = (
-        forecaster
-        if forecaster is not None
-        else make_forecaster()
-    )
+    engine = forecaster if forecaster is not None else make_forecaster()
 
     return engine.predict(
         model,
-
-        features=(
-            make_features()
-            if features is None
-            else features
-        ),
-
+        features=(make_features() if features is None else features),
         family=family,
-
         horizon_seconds=horizon,
     )
 
@@ -109,30 +98,17 @@ def make_example(
     feature_overrides=None,
 ):
 
-    origin = (
-        ORIGIN + timedelta(hours=index * 2)
-    )
+    origin = ORIGIN + timedelta(hours=index * 2)
 
-    target = (
-        origin + timedelta(seconds=horizon)
-    )
+    target = origin + timedelta(seconds=horizon)
 
-    available = (
-        target + timedelta(seconds=5)
-    )
+    available = target + timedelta(seconds=5)
 
-    stored = (
-        available + timedelta(seconds=5)
-    )
+    stored = available + timedelta(seconds=5)
 
-    features = make_features(
-        **(feature_overrides or {})
-    )
+    features = make_features(**(feature_overrides or {}))
 
-    features = {
-        f"sensor__{name}": value
-        for name, value in features.items()
-    }
+    features = {f"sensor__{name}": value for name, value in features.items()}
 
     features["horizon_seconds"] = horizon
 
@@ -169,16 +145,12 @@ def test_default_configuration():
 def test_empty_model_configuration():
 
     with pytest.raises(ValidationError):
-
-        make_forecaster(
-            enabled_models=[]
-        )
+        make_forecaster(enabled_models=[])
 
 
 def test_duplicate_model_configuration():
 
     with pytest.raises(ValidationError):
-
         make_forecaster(
             enabled_models=[
                 "persistence",
@@ -193,20 +165,14 @@ def test_persistence_prediction():
 
     assert result.is_available
 
-    assert result.predicted_value == (
-        pytest.approx(0.60)
-    )
+    assert result.predicted_value == (pytest.approx(0.60))
 
 
 def test_linear_trend_prediction():
 
-    result = predict(
-        "linear_trend"
-    )
+    result = predict("linear_trend")
 
-    assert result.predicted_value == (
-        pytest.approx(0.70)
-    )
+    assert result.predicted_value == (pytest.approx(0.70))
 
 
 def test_linear_trend_accounts_for_age():
@@ -218,18 +184,14 @@ def test_linear_trend_accounts_for_age():
         ),
     )
 
-    assert result.predicted_value == (
-        pytest.approx(0.75)
-    )
+    assert result.predicted_value == (pytest.approx(0.75))
 
 
 def test_rolling_mean_prediction():
 
     result = predict("rolling_mean")
 
-    assert result.predicted_value == (
-        pytest.approx(0.55)
-    )
+    assert result.predicted_value == (pytest.approx(0.55))
 
 
 def test_missing_latest_measurement():
@@ -240,9 +202,7 @@ def test_missing_latest_measurement():
         )
     )
 
-    assert result.status == (
-        ForecastStatus.INSUFFICIENT_DATA
-    )
+    assert result.status == (ForecastStatus.INSUFFICIENT_DATA)
 
     assert result.predicted_value is None
 
@@ -255,9 +215,7 @@ def test_stale_measurement():
         )
     )
 
-    assert result.status == (
-        ForecastStatus.STALE_DATA
-    )
+    assert result.status == (ForecastStatus.STALE_DATA)
 
 
 def test_degraded_latest_evidence():
@@ -290,9 +248,7 @@ def test_negative_measurement_age():
         )
     )
 
-    assert result.status == (
-        ForecastStatus.INVALID_INPUT
-    )
+    assert result.status == (ForecastStatus.INVALID_INPUT)
 
 
 def test_invalid_latest_measurement():
@@ -303,9 +259,7 @@ def test_invalid_latest_measurement():
         )
     )
 
-    assert result.status == (
-        ForecastStatus.INVALID_INPUT
-    )
+    assert result.status == (ForecastStatus.INVALID_INPUT)
 
 
 def test_trend_horizon_limit():
@@ -315,9 +269,7 @@ def test_trend_horizon_limit():
         horizon=86400,
     )
 
-    assert result.status == (
-        ForecastStatus.UNSUPPORTED_HORIZON
-    )
+    assert result.status == (ForecastStatus.UNSUPPORTED_HORIZON)
 
 
 def test_insufficient_trend_history():
@@ -329,9 +281,7 @@ def test_insufficient_trend_history():
         ),
     )
 
-    assert result.status == (
-        ForecastStatus.INSUFFICIENT_DATA
-    )
+    assert result.status == (ForecastStatus.INSUFFICIENT_DATA)
 
 
 def test_invalid_trend_time_gap():
@@ -372,9 +322,7 @@ def test_upper_bound_clipping():
 
     assert result.was_clipped
 
-    assert result.raw_predicted_value == (
-        pytest.approx(1.15)
-    )
+    assert result.raw_predicted_value == (pytest.approx(1.15))
 
 
 def test_lower_bound_clipping():
@@ -396,27 +344,21 @@ def test_clipping_disabled():
 
     result = predict(
         "linear_trend",
-
         features=make_features(
             latest_value=0.95,
             change_per_hour=0.20,
         ),
-
         forecaster=make_forecaster(
             clip_to_family_bounds=False,
         ),
     )
 
-    assert result.status == (
-        ForecastStatus.INVALID_INPUT
-    )
+    assert result.status == (ForecastStatus.INVALID_INPUT)
 
 
 def test_interval_total_not_forecast():
 
-    result = predict(
-        family="rainfall_amount"
-    )
+    result = predict(family="rainfall_amount")
 
     assert not result.is_available
 
@@ -424,17 +366,14 @@ def test_interval_total_not_forecast():
 def test_invalid_prediction_horizon():
 
     with pytest.raises(ValueError):
-
         predict(horizon=0)
 
 
 def test_disabled_model():
 
     with pytest.raises(ValueError):
-
         predict(
             "linear_trend",
-
             forecaster=make_forecaster(
                 enabled_models=["persistence"],
             ),
@@ -485,9 +424,7 @@ def test_rmse_calculation():
         [2.0, 4.0],
     )
 
-    assert metrics.rmse == pytest.approx(
-        2.5 ** 0.5
-    )
+    assert metrics.rmse == pytest.approx(2.5**0.5)
 
 
 def test_bias_calculation():
@@ -511,9 +448,7 @@ def test_partial_forecast_coverage():
 
     assert metrics.unavailable_examples == 1
 
-    assert metrics.coverage == (
-        pytest.approx(2 / 3)
-    )
+    assert metrics.coverage == (pytest.approx(2 / 3))
 
     assert metrics.mae == pytest.approx(0.5)
 
@@ -543,7 +478,6 @@ def test_empty_metric_input():
 def test_metric_length_mismatch():
 
     with pytest.raises(ValueError):
-
         calculate_forecast_metrics(
             [1.0, 2.0],
             [1.0],
@@ -553,7 +487,6 @@ def test_metric_length_mismatch():
 def test_non_finite_target():
 
     with pytest.raises(ValueError):
-
         calculate_forecast_metrics(
             [float("nan")],
             [1.0],
@@ -563,7 +496,6 @@ def test_non_finite_target():
 def test_non_finite_prediction():
 
     with pytest.raises(ValueError):
-
         calculate_forecast_metrics(
             [1.0],
             [float("inf")],
@@ -592,19 +524,18 @@ def test_negative_model_improvement():
 
 def test_zero_baseline_error():
 
-    assert calculate_mae_improvement(
-        0.0,
-        0.0,
-    ) is None
+    assert (
+        calculate_mae_improvement(
+            0.0,
+            0.0,
+        )
+        is None
+    )
 
 
 def test_evaluate_all_baselines():
 
-    result = BaselineEvaluator(
-        make_forecaster()
-    ).evaluate(
-        [make_example()]
-    )
+    result = BaselineEvaluator(make_forecaster()).evaluate([make_example()])
 
     assert result.total_predictions == 3
 
@@ -613,33 +544,19 @@ def test_evaluate_all_baselines():
 
 def test_trend_improvement():
 
-    result = BaselineEvaluator(
-        make_forecaster()
-    ).evaluate(
-        [make_example()]
-    )
+    result = BaselineEvaluator(make_forecaster()).evaluate([make_example()])
 
-    trend = next(
-        item
-        for item in result.evaluations
-        if item.model_name == "linear_trend"
-    )
+    trend = next(item for item in result.evaluations if item.model_name == "linear_trend")
 
-    assert trend.metrics.mae == (
-        pytest.approx(0.0)
-    )
+    assert trend.metrics.mae == (pytest.approx(0.0))
 
-    assert (
-        trend.improvement_over_persistence_percent
-        == pytest.approx(100.0)
-    )
+    assert trend.improvement_over_persistence_percent == pytest.approx(100.0)
 
 
 def test_paired_comparison():
 
     examples = [
         make_example(0),
-
         make_example(
             1,
             feature_overrides={
@@ -648,15 +565,9 @@ def test_paired_comparison():
         ),
     ]
 
-    result = BaselineEvaluator(
-        make_forecaster()
-    ).evaluate(examples)
+    result = BaselineEvaluator(make_forecaster()).evaluate(examples)
 
-    trend = next(
-        item
-        for item in result.evaluations
-        if item.model_name == "linear_trend"
-    )
+    trend = next(item for item in result.evaluations if item.model_name == "linear_trend")
 
     assert trend.paired_examples == 1
 
@@ -665,9 +576,7 @@ def test_paired_comparison():
 
 def test_horizon_separation():
 
-    result = BaselineEvaluator(
-        make_forecaster()
-    ).evaluate(
+    result = BaselineEvaluator(make_forecaster()).evaluate(
         [
             make_example(0, horizon=900),
             make_example(1, horizon=3600),
@@ -679,9 +588,7 @@ def test_horizon_separation():
 
 def test_zone_separation():
 
-    result = BaselineEvaluator(
-        make_forecaster()
-    ).evaluate(
+    result = BaselineEvaluator(make_forecaster()).evaluate(
         [
             make_example(0, zone="TEST-Z01"),
             make_example(1, zone="TEST-Z02"),
@@ -697,17 +604,11 @@ def test_target_evidence_leakage():
 
     example = replace(
         example,
-
-        input_event_ids=(
-            example.target_event_id,
-        ),
+        input_event_ids=(example.target_event_id,),
     )
 
     with pytest.raises(ValueError):
-
-        BaselineEvaluator(
-            make_forecaster()
-        ).evaluate([example])
+        BaselineEvaluator(make_forecaster()).evaluate([example])
 
 
 def test_duplicate_evaluation_example():
@@ -715,12 +616,7 @@ def test_duplicate_evaluation_example():
     example = make_example()
 
     with pytest.raises(ValueError):
-
-        BaselineEvaluator(
-            make_forecaster()
-        ).evaluate(
-            [example, example]
-        )
+        BaselineEvaluator(make_forecaster()).evaluate([example, example])
 
 
 def test_evaluation_registry_mismatch():
@@ -731,7 +627,4 @@ def test_evaluation_registry_mismatch():
     )
 
     with pytest.raises(ValueError):
-
-        BaselineEvaluator(
-            make_forecaster()
-        ).evaluate([example])
+        BaselineEvaluator(make_forecaster()).evaluate([example])

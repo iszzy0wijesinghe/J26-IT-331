@@ -1,4 +1,3 @@
-
 """Configuration for GeoNex C3 baseline forecasting."""
 
 import json
@@ -7,11 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-
-DEFAULT_BASELINE_CONFIG_PATH = (
-    Path(__file__).resolve().parent
-    / "baseline_config.json"
-)
+DEFAULT_BASELINE_CONFIG_PATH = Path(__file__).resolve().parent / "baseline_config.json"
 
 BaselineName = Literal[
     "persistence",
@@ -62,14 +57,10 @@ class BaselineConfig(BaseModel):
     ) -> tuple[BaselineName, ...]:
 
         if not models:
-            raise ValueError(
-                "At least one baseline model is required"
-            )
+            raise ValueError("At least one baseline model is required")
 
         if len(set(models)) != len(models):
-            raise ValueError(
-                "Duplicate baseline model names"
-            )
+            raise ValueError("Duplicate baseline model names")
 
         return models
 
@@ -79,22 +70,15 @@ def load_baseline_config(
 ) -> BaselineConfig:
     """Load baseline forecasting configuration."""
 
-    config_path = (
-        Path(path)
-        if path is not None
-        else DEFAULT_BASELINE_CONFIG_PATH
-    )
+    config_path = Path(path) if path is not None else DEFAULT_BASELINE_CONFIG_PATH
 
     if not config_path.is_file():
-        raise FileNotFoundError(
-            f"Baseline configuration not found: {config_path}"
-        )
+        raise FileNotFoundError(f"Baseline configuration not found: {config_path}")
 
     with config_path.open(
         "r",
         encoding="utf-8",
     ) as file:
-
         data = json.load(file)
 
     return BaselineConfig.model_validate(data)
