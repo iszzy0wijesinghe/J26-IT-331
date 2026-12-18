@@ -12,6 +12,7 @@ from components.c3_forecasting.environmental_coverage import (
     build_coverage_index,
     generate_grid,
     longest_eligible_run,
+    normalize_sensor_interval,
     select_series,
 )
 
@@ -25,9 +26,7 @@ BASE_TIME = datetime(
 
 def at(minutes: int) -> datetime:
 
-    return BASE_TIME + timedelta(
-        minutes=minutes
-    )
+    return BASE_TIME + timedelta(minutes=minutes)
 
 
 def make_series(
@@ -79,10 +78,7 @@ def environmental_series():
 
     tilt = make_series(
         "TILT-01",
-        [
-            (minute, True)
-            for minute in range(0, 91, 5)
-        ],
+        [(minute, True) for minute in range(0, 91, 5)],
         interval=300,
         family="tilt",
     )
@@ -136,9 +132,7 @@ def test_single_inclusive_boundary():
 
 def test_timezone_conversion():
 
-    other_timezone = timezone(
-        timedelta(hours=5, minutes=30)
-    )
+    other_timezone = timezone(timedelta(hours=5, minutes=30))
 
     result = generate_grid(
         start=at(0).astimezone(other_timezone),
@@ -180,7 +174,6 @@ def test_invalid_interval(interval):
         ValueError,
         match="positive integer",
     ):
-
         generate_grid(
             start=at(0),
             end=at(60),
@@ -194,7 +187,6 @@ def test_maximum_slot_budget():
         ValueError,
         match="maximum slot budget",
     ):
-
         generate_grid(
             start=at(0),
             end=at(60),
@@ -209,7 +201,6 @@ def test_naive_timestamp_rejected():
         ValueError,
         match="timezone-aware",
     ):
-
         CoveragePoint(
             observed_at=datetime(2021, 1, 16),
             eligible=True,
@@ -222,7 +213,6 @@ def test_invalid_window():
         ValueError,
         match="Invalid coverage window",
     ):
-
         generate_grid(
             start=at(60),
             end=at(0),
@@ -388,9 +378,7 @@ def test_discontinuous_grid_breaks_run():
 
 def test_combined_coverage(environmental_series):
 
-    report = audit_environmental_coverage(
-        environmental_series
-    )
+    report = audit_environmental_coverage(environmental_series)
 
     assert report["selected_sensor_count"] == 3
 
@@ -409,14 +397,9 @@ def test_combined_coverage(environmental_series):
 
 def test_different_native_intervals(environmental_series):
 
-    report = audit_environmental_coverage(
-        environmental_series
-    )
+    report = audit_environmental_coverage(environmental_series)
 
-    native = {
-        item["sensor_instance_id"]: item
-        for item in report["native_sensor_coverage"]
-    }
+    native = {item["sensor_instance_id"]: item for item in report["native_sensor_coverage"]}
 
     assert native["TILT-01"]["expected_slots"] == 19
 
@@ -424,10 +407,7 @@ def test_different_native_intervals(environmental_series):
 
     assert native["RAIN-01"]["expected_slots"] == 4
 
-    common = {
-        item["sensor_instance_id"]: item
-        for item in report["common_sensor_coverage"]
-    }
+    common = {item["sensor_instance_id"]: item for item in report["common_sensor_coverage"]}
 
     assert common["TILT-01"]["expected_slots"] == 4
 
@@ -452,7 +432,6 @@ def test_unknown_sensor(environmental_series):
         ValueError,
         match="Unknown sensor",
     ):
-
         select_series(
             environmental_series,
             ("UNKNOWN",),
@@ -465,7 +444,6 @@ def test_duplicate_requested_sensor(environmental_series):
         ValueError,
         match="Duplicate requested sensor",
     ):
-
         select_series(
             environmental_series,
             ("SM-01", "SM-01"),
@@ -478,7 +456,6 @@ def test_duplicate_sensor_series(environmental_series):
         ValueError,
         match="Duplicate environmental sensor series",
     ):
-
         select_series(
             (
                 environmental_series[0],
@@ -509,10 +486,7 @@ def test_no_common_overlap():
         ValueError,
         match="No shared timestamp span",
     ):
-
-        audit_environmental_coverage(
-            (first, second)
-        )
+        audit_environmental_coverage((first, second))
 
 
 def test_incompatible_common_interval(environmental_series):
@@ -521,7 +495,6 @@ def test_incompatible_common_interval(environmental_series):
         ValueError,
         match="multiple",
     ):
-
         audit_environmental_coverage(
             environmental_series,
             common_interval_seconds=300,
@@ -547,7 +520,6 @@ def test_window_outside_shared_span(environmental_series):
         ValueError,
         match="outside shared span",
     ):
-
         audit_environmental_coverage(
             environmental_series,
             start=at(-30),
@@ -556,9 +528,7 @@ def test_window_outside_shared_span(environmental_series):
 
 def test_no_training_or_production_approval(environmental_series):
 
-    report = audit_environmental_coverage(
-        environmental_series
-    )
+    report = audit_environmental_coverage(environmental_series)
 
     assert report["interpolation_performed"] is False
 
@@ -569,3 +539,39 @@ def test_no_training_or_production_approval(environmental_series):
     assert report["model_training_authorized"] is False
 
     assert report["production_approval"] is False
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (1800, 1800),
+        (1800.0, 1800),
+        (300.0, 300),
+    ],
+)
+def test_normalize_sensor_interval(value, expected):
+
+    result = normalize_sensor_interval(value)
+
+    assert result == expected
+
+    assert type(result) is int
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        0,
+        -1,
+        1.5,
+        True,
+        None,
+        "1800",
+        float("inf"),
+        float("nan"),
+    ],
+)
+def test_invalid_registry_sensor_interval(value):
+
+    with pytest.raises(ValueError):
+        normalize_sensor_interval(value)

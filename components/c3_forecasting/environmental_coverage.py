@@ -29,10 +29,27 @@ def validate_positive_integer(
 ) -> None:
 
     if type(value) is not int or value <= 0:
+        raise ValueError(f"{name} must be a positive integer")
 
-        raise ValueError(
-            f"{name} must be a positive integer"
-        )
+
+def normalize_sensor_interval(value: int | float) -> int:
+    """Normalize whole-second intervals from the sensor registry."""
+
+    if isinstance(value, bool):
+        raise ValueError("Sensor interval cannot be boolean")
+
+    if isinstance(value, float):
+        if not value.is_integer():
+            raise ValueError("Sensor interval must contain whole seconds")
+
+        value = int(value)
+
+    validate_positive_integer(
+        value,
+        "Sensor interval",
+    )
+
+    return value
 
 
 def normalize_timestamp(
@@ -40,11 +57,9 @@ def normalize_timestamp(
 ) -> datetime:
 
     if not isinstance(value, datetime):
-
         raise ValueError("Timestamp must be a datetime")
 
     if value.tzinfo is None or value.utcoffset() is None:
-
         raise ValueError("Timestamp must be timezone-aware")
 
     return value.astimezone(UTC)
@@ -52,7 +67,6 @@ def normalize_timestamp(
 
 @dataclass(frozen=True, slots=True)
 class CoveragePoint:
-
     observed_at: datetime
 
     eligible: bool
@@ -62,13 +76,11 @@ class CoveragePoint:
         normalize_timestamp(self.observed_at)
 
         if type(self.eligible) is not bool:
-
             raise ValueError("Eligibility must be boolean")
 
 
 @dataclass(frozen=True, slots=True)
 class CoverageSeries:
-
     zone_id: str
 
     sensor_instance_id: str
@@ -89,12 +101,8 @@ class CoverageSeries:
             self.family,
             self.unit,
         ):
-
             if not isinstance(value, str) or not value.strip():
-
-                raise ValueError(
-                    "Sensor identity fields cannot be empty"
-                )
+                raise ValueError("Sensor identity fields cannot be empty")
 
         validate_positive_integer(
             self.interval_seconds,
@@ -102,26 +110,17 @@ class CoverageSeries:
         )
 
         if not self.points:
-
-            raise ValueError(
-                "Coverage series cannot be empty"
-            )
+            raise ValueError("Coverage series cannot be empty")
 
     @property
     def first_observation(self) -> datetime:
 
-        return min(
-            normalize_timestamp(point.observed_at)
-            for point in self.points
-        )
+        return min(normalize_timestamp(point.observed_at) for point in self.points)
 
     @property
     def last_observation(self) -> datetime:
 
-        return max(
-            normalize_timestamp(point.observed_at)
-            for point in self.points
-        )
+        return max(normalize_timestamp(point.observed_at) for point in self.points)
 
     @property
     def key(self) -> tuple[str, str]:
@@ -156,12 +155,9 @@ def generate_grid(
     )
 
     if end < start:
-
         raise ValueError("Invalid coverage window")
 
-    step = timedelta(
-        seconds=interval_seconds
-    )
+    step = timedelta(seconds=interval_seconds)
 
     quotient, remainder = divmod(
         start - UTC_EPOCH,
@@ -169,32 +165,23 @@ def generate_grid(
     )
 
     if remainder:
-
         quotient += 1
 
     first = UTC_EPOCH + quotient * step
 
     if first > end:
-
         return ()
 
     count = (end - first) // step + 1
 
     if count > maximum_slots:
+        raise ValueError("Coverage grid exceeds maximum slot budget")
 
-        raise ValueError(
-            "Coverage grid exceeds maximum slot budget"
-        )
-
-    return tuple(
-        first + index * step
-        for index in range(count)
-    )
+    return tuple(first + index * step for index in range(count))
 
 
 @dataclass(frozen=True, slots=True)
 class CoverageIndex:
-
     observed: frozenset[datetime]
 
     eligible: frozenset[datetime]
@@ -212,37 +199,23 @@ def build_coverage_index(
     groups: dict[datetime, list[bool]] = defaultdict(list)
 
     for point in series.points:
+        timestamp = normalize_timestamp(point.observed_at)
 
-        timestamp = normalize_timestamp(
-            point.observed_at
-        )
-
-        groups[timestamp].append(
-            point.eligible
-        )
+        groups[timestamp].append(point.eligible)
 
     observed = frozenset(groups)
 
     eligible = frozenset(
-        timestamp
-        for timestamp, statuses in groups.items()
-        if len(statuses) == 1 and statuses[0]
+        timestamp for timestamp, statuses in groups.items() if len(statuses) == 1 and statuses[0]
     )
 
-    duplicates = frozenset(
-        timestamp
-        for timestamp, statuses in groups.items()
-        if len(statuses) > 1
-    )
+    duplicates = frozenset(timestamp for timestamp, statuses in groups.items() if len(statuses) > 1)
 
     return CoverageIndex(
         observed=observed,
         eligible=eligible,
         duplicate_timestamps=duplicates,
-        record_counts={
-            timestamp: len(statuses)
-            for timestamp, statuses in groups.items()
-        },
+        record_counts={timestamp: len(statuses) for timestamp, statuses in groups.items()},
     )
 
 
@@ -252,7 +225,6 @@ def coverage_fraction(
 ) -> float | None:
 
     if denominator == 0:
-
         return None
 
     return numerator / denominator
@@ -270,9 +242,7 @@ def longest_eligible_run(
         "Run interval",
     )
 
-    step = timedelta(
-        seconds=interval_seconds
-    )
+    step = timedelta(seconds=interval_seconds)
 
     best_count = 0
 
@@ -287,17 +257,11 @@ def longest_eligible_run(
     previous_slot = None
 
     for slot in slots:
-
         if previous_slot is not None:
-
             if slot <= previous_slot:
-
-                raise ValueError(
-                    "Coverage slots must be chronological"
-                )
+                raise ValueError("Coverage slots must be chronological")
 
             if slot - previous_slot != step:
-
                 current_start = None
 
                 current_count = 0
@@ -305,7 +269,6 @@ def longest_eligible_run(
         previous_slot = slot
 
         if slot not in eligible:
-
             current_start = None
 
             current_count = 0
@@ -313,13 +276,11 @@ def longest_eligible_run(
             continue
 
         if current_start is None:
-
             current_start = slot
 
         current_count += 1
 
         if current_count > best_count:
-
             best_count = current_count
 
             best_start = current_start
@@ -328,20 +289,9 @@ def longest_eligible_run(
 
     return {
         "slot_count": best_count,
-        "first_slot": (
-            best_start.isoformat()
-            if best_start is not None
-            else None
-        ),
-        "last_slot": (
-            best_end.isoformat()
-            if best_end is not None
-            else None
-        ),
-        "elapsed_seconds": (
-            max(0, best_count - 1)
-            * interval_seconds
-        ),
+        "first_slot": (best_start.isoformat() if best_start is not None else None),
+        "last_slot": (best_end.isoformat() if best_end is not None else None),
+        "elapsed_seconds": (max(0, best_count - 1) * interval_seconds),
     }
 
 
@@ -375,13 +325,9 @@ def audit_sensor_grid(
 
     absent_slots = slot_set - index.observed
 
-    unavailable_slots = (
-        observed_slots - eligible_slots
-    )
+    unavailable_slots = observed_slots - eligible_slots
 
-    duplicate_slots = (
-        slot_set & index.duplicate_timestamps
-    )
+    duplicate_slots = slot_set & index.duplicate_timestamps
 
     expected_count = len(slots)
 
@@ -437,30 +383,17 @@ def audit_native_sensor(
         maximum_slots=maximum_slots,
     )
 
-    step = timedelta(
-        seconds=series.interval_seconds
-    )
+    step = timedelta(seconds=series.interval_seconds)
 
-    off_grid = {
-        timestamp
-        for timestamp in index.observed
-        if (timestamp - UTC_EPOCH) % step
-    }
+    off_grid = {timestamp for timestamp in index.observed if (timestamp - UTC_EPOCH) % step}
 
     result.update(
         {
             "total_ingested_records": len(series.points),
-            "unique_observed_timestamps": len(
-                index.observed
-            ),
-            "duplicate_timestamp_count": len(
-                index.duplicate_timestamps
-            ),
+            "unique_observed_timestamps": len(index.observed),
+            "duplicate_timestamp_count": len(index.duplicate_timestamps),
             "off_grid_timestamp_count": len(off_grid),
-            "off_grid_record_count": sum(
-                index.record_counts[timestamp]
-                for timestamp in off_grid
-            ),
+            "off_grid_record_count": sum(index.record_counts[timestamp] for timestamp in off_grid),
         }
     )
 
@@ -473,59 +406,33 @@ def select_series(
 ) -> tuple[CoverageSeries, ...]:
 
     if not series:
+        raise ValueError("No environmental sensor series supplied")
 
-        raise ValueError(
-            "No environmental sensor series supplied"
-        )
-
-    keys = [
-        item.key
-        for item in series
-    ]
+    keys = [item.key for item in series]
 
     if len(set(keys)) != len(keys):
-
-        raise ValueError(
-            "Duplicate environmental sensor series"
-        )
+        raise ValueError("Duplicate environmental sensor series")
 
     if sensor_ids is None:
-
         selected = series
 
     else:
-
         if not sensor_ids:
-
             raise ValueError("Empty sensor selection")
 
         if len(set(sensor_ids)) != len(sensor_ids):
-
-            raise ValueError(
-                "Duplicate requested sensor IDs"
-            )
+            raise ValueError("Duplicate requested sensor IDs")
 
         selected_items = []
 
         for sensor_id in sensor_ids:
-
-            matches = [
-                item
-                for item in series
-                if item.sensor_instance_id == sensor_id
-            ]
+            matches = [item for item in series if item.sensor_instance_id == sensor_id]
 
             if not matches:
-
-                raise ValueError(
-                    f"Unknown sensor: {sensor_id}"
-                )
+                raise ValueError(f"Unknown sensor: {sensor_id}")
 
             if len(matches) != 1:
-
-                raise ValueError(
-                    f"Ambiguous sensor ID: {sensor_id}"
-                )
+                raise ValueError(f"Ambiguous sensor ID: {sensor_id}")
 
             selected_items.append(matches[0])
 
@@ -542,9 +449,7 @@ def select_series(
 def audit_environmental_coverage(
     series: tuple[CoverageSeries, ...],
     *,
-    common_interval_seconds: int = (
-        DEFAULT_COMMON_INTERVAL_SECONDS
-    ),
+    common_interval_seconds: int = (DEFAULT_COMMON_INTERVAL_SECONDS),
     sensor_ids: tuple[str, ...] | None = None,
     start: datetime | None = None,
     end: datetime | None = None,
@@ -568,57 +473,33 @@ def audit_environmental_coverage(
     )
 
     for item in selected:
-
         if common_interval_seconds % item.interval_seconds:
+            raise ValueError("Common interval must be a multiple of every selected sensor interval")
 
-            raise ValueError(
-                "Common interval must be a multiple of "
-                "every selected sensor interval"
-            )
+    source_overlap_start = max(item.first_observation for item in selected)
 
-    source_overlap_start = max(
-        item.first_observation
-        for item in selected
-    )
-
-    source_overlap_end = min(
-        item.last_observation
-        for item in selected
-    )
+    source_overlap_end = min(item.last_observation for item in selected)
 
     if source_overlap_end < source_overlap_start:
-
-        raise ValueError(
-            "No shared timestamp span"
-        )
+        raise ValueError("No shared timestamp span")
 
     if start is None:
-
         start = source_overlap_start
 
     else:
-
         start = normalize_timestamp(start)
 
         if start < source_overlap_start:
-
-            raise ValueError(
-                "Requested start is outside shared span"
-            )
+            raise ValueError("Requested start is outside shared span")
 
     if end is None:
-
         end = source_overlap_end
 
     else:
-
         end = normalize_timestamp(end)
 
         if end > source_overlap_end:
-
-            raise ValueError(
-                "Requested end is outside shared span"
-            )
+            raise ValueError("Requested end is outside shared span")
 
     slots = generate_grid(
         start=start,
@@ -628,17 +509,11 @@ def audit_environmental_coverage(
     )
 
     if not slots:
-
-        raise ValueError(
-            "Shared window contains no common grid slots"
-        )
+        raise ValueError("Shared window contains no common grid slots")
 
     slot_set = frozenset(slots)
 
-    indexes = {
-        item.key: build_coverage_index(item)
-        for item in selected
-    }
+    indexes = {item.key: build_coverage_index(item) for item in selected}
 
     jointly_eligible = set(slot_set)
 
@@ -647,14 +522,11 @@ def audit_environmental_coverage(
     common_sensor_reports = []
 
     for item in selected:
-
         index = indexes[item.key]
 
         eligible = slot_set & index.eligible
 
-        jointly_eligible.intersection_update(
-            eligible
-        )
+        jointly_eligible.intersection_update(eligible)
 
         availability_counts.update(eligible)
 
@@ -675,18 +547,11 @@ def audit_environmental_coverage(
 
     any_sensor_slots = len(availability_counts)
 
-    partial_sensor_slots = (
-        any_sensor_slots - all_sensor_slots
-    )
+    partial_sensor_slots = any_sensor_slots - all_sensor_slots
 
-    no_sensor_slots = (
-        total_slots - any_sensor_slots
-    )
+    no_sensor_slots = total_slots - any_sensor_slots
 
-    availability_distribution = Counter(
-        availability_counts.get(slot, 0)
-        for slot in slots
-    )
+    availability_distribution = Counter(availability_counts.get(slot, 0) for slot in slots)
 
     native_reports = [
         audit_native_sensor(
@@ -703,18 +568,9 @@ def audit_environmental_coverage(
         "alignment_policy": "EXACT_UTC_GRID",
         "grid_anchor": UTC_EPOCH.isoformat(),
         "selected_sensor_count": len(selected),
-        "selected_family_count": len(
-            {
-                item.family
-                for item in selected
-            }
-        ),
-        "source_overlap_start": (
-            source_overlap_start.isoformat()
-        ),
-        "source_overlap_end": (
-            source_overlap_end.isoformat()
-        ),
+        "selected_family_count": len({item.family for item in selected}),
+        "source_overlap_start": (source_overlap_start.isoformat()),
+        "source_overlap_end": (source_overlap_end.isoformat()),
         "analysis_start": start.isoformat(),
         "analysis_end_inclusive": end.isoformat(),
         "common_interval_seconds": common_interval_seconds,
@@ -734,9 +590,7 @@ def audit_environmental_coverage(
                     0,
                 ),
             }
-            for count in range(
-                len(selected) + 1
-            )
+            for count in range(len(selected) + 1)
         ],
         "longest_joint_eligible_run": longest_eligible_run(
             slots,
@@ -762,9 +616,7 @@ def build_environment_series(
     groups = defaultdict(list)
 
     for ingestion in environment.ingestions:
-
         for observation in ingestion.observations:
-
             key = (
                 observation.zone_id,
                 observation.sensor_instance_id,
@@ -775,7 +627,6 @@ def build_environment_series(
     series = []
 
     for key, observations in groups.items():
-
         zone_id, sensor_id = key
 
         sensor = environment.registry.get_sensor(
@@ -783,9 +634,9 @@ def build_environment_series(
             sensor_id,
         )
 
-        family = environment.registry.get_family(
-            sensor.family
-        )
+        family = environment.registry.get_family(sensor.family)
+
+        interval_seconds = normalize_sensor_interval(sensor.interval_seconds)
 
         series.append(
             CoverageSeries(
@@ -793,13 +644,11 @@ def build_environment_series(
                 sensor_instance_id=sensor_id,
                 family=sensor.family,
                 unit=family.canonical_unit,
-                interval_seconds=sensor.interval_seconds,
+                interval_seconds=interval_seconds,
                 points=tuple(
                     CoveragePoint(
                         observed_at=observation.observed_at,
-                        eligible=(
-                            observation.is_eligible_for_research
-                        ),
+                        eligible=(observation.is_eligible_for_research),
                     )
                     for observation in observations
                 ),
@@ -818,23 +667,13 @@ def load_environment_from_report(
 ) -> HollinHillEnvironmentalData:
     """Reconstruct the previously identified research environment."""
 
-    report = json.loads(
-        Path(report_path).read_text(
-            encoding="utf-8-sig"
-        )
-    )
+    report = json.loads(Path(report_path).read_text(encoding="utf-8-sig"))
 
     if report.get("environment_version") != ENVIRONMENT_VERSION:
-
-        raise ValueError(
-            "Unsupported environmental report version"
-        )
+        raise ValueError("Unsupported environmental report version")
 
     if report.get("data_purpose") != "RESEARCH":
-
-        raise ValueError(
-            "Only research environment reports are supported"
-        )
+        raise ValueError("Only research environment reports are supported")
 
     data = report["source_assumptions"]
 
@@ -844,15 +683,11 @@ def load_environment_from_report(
         tilt_unit=data["tilt_unit"],
         rainfall_timezone=data["rainfall_timezone"],
         tilt_timezone=data["tilt_timezone"],
-        rainfall_timestamp_is_interval_end=data[
-            "rainfall_timestamp_is_interval_end"
-        ],
+        rainfall_timestamp_is_interval_end=data["rainfall_timestamp_is_interval_end"],
         acknowledge_provisional_metadata=True,
     )
 
-    hashes = report["research_metadata"][
-        "source_file_sha256"
-    ]
+    hashes = report["research_metadata"]["source_file_sha256"]
 
     environment = ingest_hollin_hill_environment(
         moisture_path=moisture_path,
@@ -871,31 +706,20 @@ def load_environment_from_report(
     }
 
     for source_name, ingestion in reconstructed.items():
-
-        recorded = report["sources"][source_name][
-            "ingestion"
-        ]
+        recorded = report["sources"][source_name]["ingestion"]
 
         if ingestion.mapping_sha256 != recorded["mapping_sha256"]:
-
-            raise ValueError(
-                f"Source mapping mismatch: {source_name}"
-            )
+            raise ValueError(f"Source mapping mismatch: {source_name}")
 
         if ingestion.registry_sha256 != recorded["registry_sha256"]:
-
-            raise ValueError(
-                f"Sensor registry mismatch: {source_name}"
-            )
+            raise ValueError(f"Sensor registry mismatch: {source_name}")
 
     return environment
 
 
 def main() -> None:
 
-    parser = argparse.ArgumentParser(
-        description="Audit real environmental timeline coverage"
-    )
+    parser = argparse.ArgumentParser(description="Audit real environmental timeline coverage")
 
     parser.add_argument(
         "--ingestion-report",
@@ -946,10 +770,7 @@ def main() -> None:
 
     parser.add_argument(
         "--output",
-        default=(
-            "experiments/c3/research_runs/"
-            "hh_environment_coverage.json"
-        ),
+        default=("experiments/c3/research_runs/hh_environment_coverage.json"),
     )
 
     args = parser.parse_args()
@@ -964,23 +785,15 @@ def main() -> None:
     report = audit_environmental_coverage(
         build_environment_series(environment),
         common_interval_seconds=args.common_interval,
-        sensor_ids=(
-            tuple(args.sensor)
-            if args.sensor is not None
-            else None
-        ),
+        sensor_ids=(tuple(args.sensor) if args.sensor is not None else None),
         start=args.start,
         end=args.end,
         maximum_slots=args.maximum_slots,
     )
 
-    report["source_file_sha256"] = environment.metadata[
-        "source_file_sha256"
-    ]
+    report["source_file_sha256"] = environment.metadata["source_file_sha256"]
 
-    report["source_assumptions"] = (
-        environment.assumptions.summary()
-    )
+    report["source_assumptions"] = environment.assumptions.summary()
 
     output_path = Path(args.output)
 
