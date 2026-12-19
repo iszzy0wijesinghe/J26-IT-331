@@ -1,0 +1,7 @@
+{
+    "baseline_version": "environmental-baseline-1.0.0",
+    "minimum_examples": 20,
+    "minimum_unique_actual_targets": 20,
+    "minimum_unique_forecast_origins": 20,
+    "minimum_coverage": 0.90
+}
