@@ -1,0 +1,9 @@
+{
+    "split_version": "environmental-split-1.0.0",
+    "training_percent": 60,
+    "validation_percent": 20,
+    "test_percent": 20,
+    "purge_boundary_targets": true,
+    "purge_late_availability": true,
+    "minimum_origins_per_partition": 20
+}
