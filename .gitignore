@@ -204,6 +204,10 @@ Thumbs.db
 desktop.ini
 $RECYCLE.BIN/
 
+
+
 # ==========================================
-# End of GeoNex Git Ignore Configuration
+# GeoNex - Generated live C3 snapshots
 # ==========================================
+
+/experiments/c3/live_snapshots/
