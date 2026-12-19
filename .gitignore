@@ -211,3 +211,9 @@ $RECYCLE.BIN/
 # ==========================================
 
 /experiments/c3/live_snapshots/
+
+# ==========================================
+# GeoNex - Generated operational datasets
+# ==========================================
+
+/experiments/c3/operational_datasets/
