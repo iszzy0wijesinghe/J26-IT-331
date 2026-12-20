@@ -19,7 +19,6 @@ from components.c3_forecasting.operational_dataset_splitter import (
 )
 from shared.enums.domain import SourceOrigin
 
-
 START = datetime(
     2026,
     12,
@@ -59,9 +58,7 @@ def make_dataset(
     examples = []
 
     if include_examples:
-
         for index in range(origin_count):
-
             origin = START + timedelta(hours=index)
 
             target_at = origin + timedelta(
@@ -85,9 +82,7 @@ def make_dataset(
                 ],
             }
 
-            snapshot["snapshot_sha256"] = (
-                canonical_sha256(snapshot)
-            )
+            snapshot["snapshot_sha256"] = canonical_sha256(snapshot)
 
             snapshots.append(snapshot)
 
@@ -101,9 +96,7 @@ def make_dataset(
                 "forecast_origin": origin.isoformat(),
                 "target_at": target_at.isoformat(),
                 "horizon_seconds": horizon_seconds,
-                "feature_snapshot_sha256": (
-                    snapshot["snapshot_sha256"]
-                ),
+                "feature_snapshot_sha256": (snapshot["snapshot_sha256"]),
                 "feature_row_available": True,
                 "actual_status": "ACTUAL_AVAILABLE",
                 "actual_value": 0.32,
@@ -118,13 +111,15 @@ def make_dataset(
                 "partition": "UNASSIGNED",
             }
 
-            row["example_id"] = canonical_sha256({
-                "source_origin": row["source_origin"],
-                "zone_id": row["zone_id"],
-                "sensor_instance_id": row["sensor_instance_id"],
-                "forecast_origin": row["forecast_origin"],
-                "horizon_seconds": horizon_seconds,
-            })
+            row["example_id"] = canonical_sha256(
+                {
+                    "source_origin": row["source_origin"],
+                    "zone_id": row["zone_id"],
+                    "sensor_instance_id": row["sensor_instance_id"],
+                    "forecast_origin": row["forecast_origin"],
+                    "horizon_seconds": horizon_seconds,
+                }
+            )
 
             examples.append(row)
 
@@ -184,13 +179,9 @@ def test_default_partition_counts():
 def test_chronological_boundaries():
     result = split()
 
-    assert result["validation_start"] == (
-        START + timedelta(hours=6)
-    ).isoformat()
+    assert result["validation_start"] == (START + timedelta(hours=6)).isoformat()
 
-    assert result["test_start"] == (
-        START + timedelta(hours=8)
-    ).isoformat()
+    assert result["test_start"] == (START + timedelta(hours=8)).isoformat()
 
 
 def test_custom_split_fractions():
@@ -216,8 +207,7 @@ def test_training_target_boundary_purge():
     purged = [
         row
         for row in result["assignments"]
-        if row["planned_partition"] == "TRAINING"
-        and row["partition"] == "PURGED"
+        if row["planned_partition"] == "TRAINING" and row["partition"] == "PURGED"
     ]
 
     assert len(purged) == 2
@@ -233,8 +223,7 @@ def test_validation_target_boundary_purge():
     assert result["validation_example_count"] == 0
 
     assert any(
-        row["planned_partition"] == "VALIDATION"
-        and row["partition"] == "PURGED"
+        row["planned_partition"] == "VALIDATION" and row["partition"] == "PURGED"
         for row in result["assignments"]
     )
 
@@ -242,18 +231,14 @@ def test_validation_target_boundary_purge():
 def test_delayed_actual_label_purged():
     dataset = make_dataset()
 
-    dataset["examples"][5]["actual_available_at"] = (
-        START + timedelta(hours=6)
-    ).isoformat()
+    dataset["examples"][5]["actual_available_at"] = (START + timedelta(hours=6)).isoformat()
 
     rehash(dataset)
 
     result = split(dataset=dataset)
 
     assert any(
-        row["reason"] == (
-            "ACTUAL_AVAILABLE_AFTER_PARTITION_BOUNDARY"
-        )
+        row["reason"] == ("ACTUAL_AVAILABLE_AFTER_PARTITION_BOUNDARY")
         for row in result["assignments"]
     )
 
@@ -286,9 +271,7 @@ def test_insufficient_origins():
         )
     )
 
-    assert result["status"] == (
-        "INSUFFICIENT_FORECAST_ORIGINS"
-    )
+    assert result["status"] == ("INSUFFICIENT_FORECAST_ORIGINS")
 
     assert result["unassigned_example_count"] == 2
 
@@ -315,9 +298,7 @@ def test_missing_actual_assignment():
 def test_insufficient_group_counts():
     result = split()
 
-    assert result["status"] == (
-        "INSUFFICIENT_SPLIT_EVIDENCE"
-    )
+    assert result["status"] == ("INSUFFICIENT_SPLIT_EVIDENCE")
 
     assert result["sufficient_split_group_count"] == 0
 
@@ -348,9 +329,7 @@ def test_dataset_checksum_rejected():
 def test_missing_snapshot_rejected():
     dataset = make_dataset()
 
-    dataset["examples"][0]["feature_snapshot_sha256"] = (
-        "9" * 64
-    )
+    dataset["examples"][0]["feature_snapshot_sha256"] = "9" * 64
 
     rehash(dataset)
 
@@ -361,9 +340,7 @@ def test_missing_snapshot_rejected():
 def test_incorrect_target_timestamp_rejected():
     dataset = make_dataset()
 
-    dataset["examples"][0]["target_at"] = (
-        START + timedelta(hours=5)
-    ).isoformat()
+    dataset["examples"][0]["target_at"] = (START + timedelta(hours=5)).isoformat()
 
     rehash(dataset)
 
@@ -374,9 +351,7 @@ def test_incorrect_target_timestamp_rejected():
 def test_duplicate_example_rejected():
     dataset = make_dataset()
 
-    dataset["examples"].append(
-        deepcopy(dataset["examples"][0])
-    )
+    dataset["examples"].append(deepcopy(dataset["examples"][0]))
 
     dataset["planned_example_count"] += 1
     dataset["available_example_count"] += 1
@@ -447,9 +422,12 @@ def test_existing_split_not_overwritten(tmp_path):
             output,
         )
 
-    assert output.read_text(
-        encoding="utf-8",
-    ) == "existing"
+    assert (
+        output.read_text(
+            encoding="utf-8",
+        )
+        == "existing"
+    )
 
 
 def test_no_automatic_training_authorization():

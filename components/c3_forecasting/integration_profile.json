@@ -1,0 +1,27 @@
+{
+    "profile_version": "1.0.0",
+    "project_id": "J26-IT-331",
+    "component": "C3",
+    "environment": "DEVELOPMENT",
+    "source_origin": "PHYSICAL_DEMO",
+    "timezone": "Asia/Colombo",
+
+    "configuration_paths": {
+        "golden_schema": "components/c3_forecasting/golden_schema.json",
+        "sensor_registry": "components/c3_forecasting/sensor_registry.json",
+        "feature_config": "components/c3_forecasting/feature_config.json",
+        "cross_sensor_config": "components/c3_forecasting/cross_sensor_config.json",
+        "readiness_config": null,
+        "reporting_schedule": null,
+        "verified_landslide_outcomes": null
+    },
+
+    "storage_paths": {
+        "live_snapshots": "experiments/c3/live_snapshots",
+        "operational_datasets": "experiments/c3/operational_datasets",
+        "research_runs": "experiments/c3/research_runs",
+        "candidate_models": "model_storage/c3/candidates",
+        "operational_models": "model_storage/c3/operational",
+        "external_datasets": "data/external"
+    }
+}

@@ -26,7 +26,6 @@ from components.c3_forecasting.operational_dataset_builder import (
     generate_forecast_origins,
 )
 
-
 OPERATIONAL_SPLIT_VERSION = "operational-dataset-split-1.0.0"
 
 PARTITIONS = (
@@ -81,14 +80,8 @@ class OperationalSplitConfig(BaseModel):
     @model_validator(mode="after")
     def validate_fractions(self):
 
-        if (
-            self.training_fraction
-            + self.validation_fraction
-            >= 1.0
-        ):
-            raise ValueError(
-                "Training and validation fractions must leave test data"
-            )
+        if self.training_fraction + self.validation_fraction >= 1.0:
+            raise ValueError("Training and validation fractions must leave test data")
 
         return self
 
@@ -96,9 +89,7 @@ class OperationalSplitConfig(BaseModel):
 def parse_timestamp(value: str) -> datetime:
     """Parse and normalize a dataset timestamp."""
 
-    return validate_forecast_origin(
-        datetime.fromisoformat(value)
-    )
+    return validate_forecast_origin(datetime.fromisoformat(value))
 
 
 def verify_dataset_integrity(
@@ -107,49 +98,26 @@ def verify_dataset_integrity(
     """Verify the operational dataset checksum and version."""
 
     if dataset.get("dataset_version") != DATASET_VERSION:
-        raise ValueError(
-            "Unsupported operational dataset version"
-        )
+        raise ValueError("Unsupported operational dataset version")
 
-    payload = {
-        key: value
-        for key, value in dataset.items()
-        if key != "dataset_sha256"
-    }
+    payload = {key: value for key, value in dataset.items() if key != "dataset_sha256"}
 
-    if dataset.get("dataset_sha256") != canonical_sha256(
-        payload
-    ):
-        raise ValueError(
-            "Operational dataset checksum mismatch"
-        )
+    if dataset.get("dataset_sha256") != canonical_sha256(payload):
+        raise ValueError("Operational dataset checksum mismatch")
 
-    if dataset["planned_example_count"] != len(
-        dataset["examples"]
-    ):
-        raise ValueError(
-            "Dataset planned example count mismatch"
-        )
+    if dataset["planned_example_count"] != len(dataset["examples"]):
+        raise ValueError("Dataset planned example count mismatch")
 
-    if dataset["feature_snapshot_count"] != len(
-        dataset["feature_snapshots"]
-    ):
-        raise ValueError(
-            "Dataset feature snapshot count mismatch"
-        )
+    if dataset["feature_snapshot_count"] != len(dataset["feature_snapshots"]):
+        raise ValueError("Dataset feature snapshot count mismatch")
 
     if dataset["available_example_count"] != sum(
-        row["example_available"]
-        for row in dataset["examples"]
+        row["example_available"] for row in dataset["examples"]
     ):
-        raise ValueError(
-            "Dataset available example count mismatch"
-        )
+        raise ValueError("Dataset available example count mismatch")
 
     if dataset["chronological_split_completed"]:
-        raise ValueError(
-            "Dataset has already been partitioned"
-        )
+        raise ValueError("Dataset has already been partitioned")
 
     for name in (
         "model_training_authorized",
@@ -158,9 +126,7 @@ def verify_dataset_integrity(
         "production_approval",
     ):
         if dataset.get(name) is not False:
-            raise ValueError(
-                f"Unexpected dataset authorization state: {name}"
-            )
+            raise ValueError(f"Unexpected dataset authorization state: {name}")
 
 
 def build_snapshot_index(
@@ -171,20 +137,15 @@ def build_snapshot_index(
     index = {}
 
     for snapshot in dataset["feature_snapshots"]:
-
         verify_snapshot_integrity(snapshot)
 
         if snapshot["source_origin"] != dataset["source_origin"]:
-            raise ValueError(
-                "Dataset contains mixed snapshot sources"
-            )
+            raise ValueError("Dataset contains mixed snapshot sources")
 
         checksum = snapshot["snapshot_sha256"]
 
         if checksum in index:
-            raise ValueError(
-                "Duplicate feature snapshot checksum"
-            )
+            raise ValueError("Duplicate feature snapshot checksum")
 
         index[checksum] = snapshot
 
@@ -202,9 +163,7 @@ def validate_dataset_rows(
 
     allowed_origins = set(origins)
 
-    allowed_horizons = set(
-        config.horizons_seconds
-    )
+    allowed_horizons = set(config.horizons_seconds)
 
     cutoff = validate_forecast_origin(
         config.label_cutoff,
@@ -214,16 +173,11 @@ def validate_dataset_rows(
     known_actuals = {}
 
     for row in dataset["examples"]:
-
         if row["source_origin"] != dataset["source_origin"]:
-            raise ValueError(
-                "Dataset contains mixed example sources"
-            )
+            raise ValueError("Dataset contains mixed example sources")
 
         if row["partition"] != "UNASSIGNED":
-            raise ValueError(
-                "Example already contains a partition assignment"
-            )
+            raise ValueError("Example already contains a partition assignment")
 
         origin = parse_timestamp(
             row["forecast_origin"],
@@ -236,80 +190,58 @@ def validate_dataset_rows(
         horizon = row["horizon_seconds"]
 
         if origin not in allowed_origins:
-            raise ValueError(
-                "Example forecast origin is outside the configured grid"
-            )
+            raise ValueError("Example forecast origin is outside the configured grid")
 
         if horizon not in allowed_horizons:
-            raise ValueError(
-                "Example contains an unconfigured horizon"
-            )
+            raise ValueError("Example contains an unconfigured horizon")
 
         if target_at != origin + timedelta(
             seconds=horizon,
         ):
-            raise ValueError(
-                "Example target horizon mismatch"
-            )
+            raise ValueError("Example target horizon mismatch")
 
-        expected_id = canonical_sha256({
-            "source_origin": row["source_origin"],
-            "zone_id": row["zone_id"],
-            "sensor_instance_id": row["sensor_instance_id"],
-            "forecast_origin": row["forecast_origin"],
-            "horizon_seconds": horizon,
-        })
+        expected_id = canonical_sha256(
+            {
+                "source_origin": row["source_origin"],
+                "zone_id": row["zone_id"],
+                "sensor_instance_id": row["sensor_instance_id"],
+                "forecast_origin": row["forecast_origin"],
+                "horizon_seconds": horizon,
+            }
+        )
 
         if row["example_id"] != expected_id:
-            raise ValueError(
-                "Dataset example identity mismatch"
-            )
+            raise ValueError("Dataset example identity mismatch")
 
         if expected_id in seen_example_ids:
-            raise ValueError(
-                "Duplicate dataset example"
-            )
+            raise ValueError("Duplicate dataset example")
 
         seen_example_ids.add(expected_id)
 
-        snapshot = snapshot_index.get(
-            row["feature_snapshot_sha256"]
-        )
+        snapshot = snapshot_index.get(row["feature_snapshot_sha256"])
 
         if snapshot is None:
-            raise ValueError(
-                "Referenced feature snapshot is missing"
-            )
+            raise ValueError("Referenced feature snapshot is missing")
 
-        if parse_timestamp(
-            snapshot["forecast_origin"]
-        ) != origin:
-            raise ValueError(
-                "Example feature snapshot timestamp mismatch"
-            )
+        if parse_timestamp(snapshot["forecast_origin"]) != origin:
+            raise ValueError("Example feature snapshot timestamp mismatch")
 
         matching_rows = [
             feature_row
             for feature_row in snapshot["feature_rows"]
             if (
                 feature_row["zone_id"] == row["zone_id"]
-                and feature_row["sensor_instance_id"]
-                == row["sensor_instance_id"]
+                and feature_row["sensor_instance_id"] == row["sensor_instance_id"]
             )
         ]
 
         if len(matching_rows) > 1:
-            raise ValueError(
-                "Duplicate target sensor feature row"
-            )
+            raise ValueError("Duplicate target sensor feature row")
 
         if bool(matching_rows) != row["feature_row_available"]:
-            raise ValueError(
-                "Example feature availability mismatch"
-            )
+            raise ValueError("Example feature availability mismatch")
 
         if matching_rows:
-
             feature_row = matching_rows[0]
 
             for name in (
@@ -318,41 +250,23 @@ def validate_dataset_rows(
                 "calibration_version",
             ):
                 if feature_row[name] != row[name]:
-                    raise ValueError(
-                        f"Example sensor metadata mismatch: {name}"
-                    )
+                    raise ValueError(f"Example sensor metadata mismatch: {name}")
 
-        expected_availability = (
-            row["feature_row_available"]
-            and row["actual_eligible"]
-        )
+        expected_availability = row["feature_row_available"] and row["actual_eligible"]
 
         if row["example_available"] != expected_availability:
-            raise ValueError(
-                "Example availability mismatch"
-            )
+            raise ValueError("Example availability mismatch")
 
         if not row["actual_eligible"]:
             continue
 
-        if (
-            row["actual_is_estimated"]
-            or row["actual_status"] != "ACTUAL_AVAILABLE"
-        ):
-            raise ValueError(
-                "Ineligible actual marked as eligible"
-            )
+        if row["actual_is_estimated"] or row["actual_status"] != "ACTUAL_AVAILABLE":
+            raise ValueError("Ineligible actual marked as eligible")
 
         value = row["actual_value"]
 
-        if (
-            isinstance(value, bool)
-            or not isinstance(value, (int, float))
-            or not isfinite(value)
-        ):
-            raise ValueError(
-                "Invalid eligible actual value"
-            )
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value):
+            raise ValueError("Invalid eligible actual value")
 
         if (
             not row["actual_observation_id"]
@@ -361,9 +275,7 @@ def validate_dataset_rows(
             or row["actual_available_at"] is None
             or row["actual_stored_at"] is None
         ):
-            raise ValueError(
-                "Eligible actual provenance is incomplete"
-            )
+            raise ValueError("Eligible actual provenance is incomplete")
 
         observed_at = parse_timestamp(
             row["actual_observed_at"],
@@ -378,9 +290,7 @@ def validate_dataset_rows(
         )
 
         if observed_at != target_at:
-            raise ValueError(
-                "Actual observation target mismatch"
-            )
+            raise ValueError("Actual observation target mismatch")
 
         if (
             target_at >= cutoff
@@ -388,9 +298,7 @@ def validate_dataset_rows(
             or available_at < observed_at
             or available_at < stored_at
         ):
-            raise ValueError(
-                "Actual observation availability is invalid"
-            )
+            raise ValueError("Actual observation availability is invalid")
 
         actual_identity = (
             row["source_origin"],
@@ -403,13 +311,8 @@ def validate_dataset_rows(
 
         actual_id = row["actual_observation_id"]
 
-        if (
-            actual_id in known_actuals
-            and known_actuals[actual_id] != actual_identity
-        ):
-            raise ValueError(
-                "Conflicting actual observation identity"
-            )
+        if actual_id in known_actuals and known_actuals[actual_id] != actual_identity:
+            raise ValueError("Conflicting actual observation identity")
 
         known_actuals[actual_id] = actual_identity
 
@@ -441,13 +344,9 @@ def calculate_split_boundaries(
         ),
     )
 
-    validation_start = origins[
-        training_count
-    ]
+    validation_start = origins[training_count]
 
-    test_start = origins[
-        training_count + validation_count
-    ]
+    test_start = origins[training_count + validation_count]
 
     return validation_start, test_start
 
@@ -477,79 +376,58 @@ def determine_assignment(
     }
 
     if boundaries is None:
-
         assignment["reason"] = "INSUFFICIENT_FORECAST_ORIGINS"
 
         return assignment
 
     validation_start, test_start = boundaries
 
-    origin = parse_timestamp(
-        row["forecast_origin"]
-    )
+    origin = parse_timestamp(row["forecast_origin"])
 
-    target_at = parse_timestamp(
-        row["target_at"]
-    )
+    target_at = parse_timestamp(row["target_at"])
 
     boundary = None
 
     if origin < validation_start:
-
         partition = "TRAINING"
         boundary = validation_start
 
     elif origin < test_start:
-
         partition = "VALIDATION"
         boundary = test_start
 
     else:
-
         partition = "TEST"
 
     assignment["planned_partition"] = partition
 
     if boundary is not None:
-
         effective_boundary = boundary - timedelta(
             seconds=config.embargo_seconds,
         )
 
         if target_at >= effective_boundary:
-
             assignment["partition"] = "PURGED"
 
-            assignment["reason"] = (
-                "TARGET_CROSSES_PARTITION_BOUNDARY"
-            )
+            assignment["reason"] = "TARGET_CROSSES_PARTITION_BOUNDARY"
 
             return assignment
 
         if row["actual_eligible"]:
-
-            available_at = parse_timestamp(
-                row["actual_available_at"]
-            )
+            available_at = parse_timestamp(row["actual_available_at"])
 
             if available_at >= effective_boundary:
-
                 assignment["partition"] = "PURGED"
 
-                assignment["reason"] = (
-                    "ACTUAL_AVAILABLE_AFTER_PARTITION_BOUNDARY"
-                )
+                assignment["reason"] = "ACTUAL_AVAILABLE_AFTER_PARTITION_BOUNDARY"
 
                 return assignment
 
     if not row["example_available"]:
-
         assignment["partition"] = "UNAVAILABLE"
 
         assignment["reason"] = (
-            "FEATURE_ROW_UNAVAILABLE"
-            if not row["feature_row_available"]
-            else row["actual_status"]
+            "FEATURE_ROW_UNAVAILABLE" if not row["feature_row_available"] else row["actual_status"]
         )
 
         return assignment
@@ -568,7 +446,6 @@ def summarize_split_groups(
     grouped = {}
 
     for row in assignments:
-
         key = (
             row["source_origin"],
             row["zone_id"],
@@ -584,7 +461,6 @@ def summarize_split_groups(
     summaries = []
 
     for key, group in sorted(grouped.items()):
-
         source, zone, sensor, horizon = key
 
         metadata = {
@@ -597,67 +473,47 @@ def summarize_split_groups(
         }
 
         if len(metadata) != 1:
-            raise ValueError(
-                "Inconsistent target metadata within split group"
-            )
+            raise ValueError("Inconsistent target metadata within split group")
 
-        family, unit, calibration = next(
-            iter(metadata)
-        )
+        family, unit, calibration = next(iter(metadata))
 
-        counts = Counter(
-            row["partition"]
-            for row in group
-        )
+        counts = Counter(row["partition"] for row in group)
 
-        planned_counts = Counter(
-            row["planned_partition"]
-            for row in group
-        )
+        planned_counts = Counter(row["planned_partition"] for row in group)
 
         issues = []
 
-        if counts["TRAINING"] < (
-            config.minimum_training_examples
-        ):
+        if counts["TRAINING"] < (config.minimum_training_examples):
             issues.append("INSUFFICIENT_TRAINING_EXAMPLES")
 
-        if counts["VALIDATION"] < (
-            config.minimum_validation_examples
-        ):
+        if counts["VALIDATION"] < (config.minimum_validation_examples):
             issues.append("INSUFFICIENT_VALIDATION_EXAMPLES")
 
-        if counts["TEST"] < (
-            config.minimum_test_examples
-        ):
+        if counts["TEST"] < (config.minimum_test_examples):
             issues.append("INSUFFICIENT_TEST_EXAMPLES")
 
-        summaries.append({
-            "source_origin": source,
-            "zone_id": zone,
-            "sensor_instance_id": sensor,
-            "family": family,
-            "canonical_unit": unit,
-            "calibration_version": calibration,
-            "horizon_seconds": horizon,
-            "planned_training_examples": planned_counts[
-                "TRAINING"
-            ],
-            "planned_validation_examples": planned_counts[
-                "VALIDATION"
-            ],
-            "planned_test_examples": planned_counts[
-                "TEST"
-            ],
-            "training_examples": counts["TRAINING"],
-            "validation_examples": counts["VALIDATION"],
-            "test_examples": counts["TEST"],
-            "purged_examples": counts["PURGED"],
-            "unavailable_examples": counts["UNAVAILABLE"],
-            "unassigned_examples": counts["UNASSIGNED"],
-            "minimum_split_counts_satisfied": not issues,
-            "issues": issues,
-        })
+        summaries.append(
+            {
+                "source_origin": source,
+                "zone_id": zone,
+                "sensor_instance_id": sensor,
+                "family": family,
+                "canonical_unit": unit,
+                "calibration_version": calibration,
+                "horizon_seconds": horizon,
+                "planned_training_examples": planned_counts["TRAINING"],
+                "planned_validation_examples": planned_counts["VALIDATION"],
+                "planned_test_examples": planned_counts["TEST"],
+                "training_examples": counts["TRAINING"],
+                "validation_examples": counts["VALIDATION"],
+                "test_examples": counts["TEST"],
+                "purged_examples": counts["PURGED"],
+                "unavailable_examples": counts["UNAVAILABLE"],
+                "unassigned_examples": counts["UNASSIGNED"],
+                "minimum_split_counts_satisfied": not issues,
+                "issues": issues,
+            }
+        )
 
     return summaries
 
@@ -674,25 +530,17 @@ def build_operational_dataset_split(
 
     verify_dataset_integrity(dataset)
 
-    dataset_config = OperationalDatasetConfig.model_validate(
-        dataset["configuration"]
-    )
+    dataset_config = OperationalDatasetConfig.model_validate(dataset["configuration"])
 
-    if dataset["source_origin"] != (
-        dataset_config.source_origin.value
-    ):
-        raise ValueError(
-            "Dataset configuration source mismatch"
-        )
+    if dataset["source_origin"] != (dataset_config.source_origin.value):
+        raise ValueError("Dataset configuration source mismatch")
 
     origins = generate_forecast_origins(
         dataset_config,
     )
 
     if len(origins) != dataset["forecast_origin_count"]:
-        raise ValueError(
-            "Dataset forecast origin count mismatch"
-        )
+        raise ValueError("Dataset forecast origin count mismatch")
 
     snapshots = build_snapshot_index(dataset)
 
@@ -726,35 +574,25 @@ def build_operational_dataset_split(
         )
     )
 
-    counts = Counter(
-        row["partition"]
-        for row in assignments
-    )
+    counts = Counter(row["partition"] for row in assignments)
 
     groups = summarize_split_groups(
         assignments,
         config,
     )
 
-    sufficient_group_count = sum(
-        group["minimum_split_counts_satisfied"]
-        for group in groups
-    )
+    sufficient_group_count = sum(group["minimum_split_counts_satisfied"] for group in groups)
 
     if dataset["available_example_count"] == 0:
-
         status = "NO_AVAILABLE_EXAMPLES"
 
     elif boundaries is None:
-
         status = "INSUFFICIENT_FORECAST_ORIGINS"
 
     elif sufficient_group_count == 0:
-
         status = "INSUFFICIENT_SPLIT_EVIDENCE"
 
     else:
-
         status = "SPLIT_GROUPS_AVAILABLE"
 
     report = {
@@ -764,16 +602,8 @@ def build_operational_dataset_split(
         "status": status,
         "configuration": config.model_dump(mode="json"),
         "forecast_origin_count": len(origins),
-        "validation_start": (
-            boundaries[0].isoformat()
-            if boundaries is not None
-            else None
-        ),
-        "test_start": (
-            boundaries[1].isoformat()
-            if boundaries is not None
-            else None
-        ),
+        "validation_start": (boundaries[0].isoformat() if boundaries is not None else None),
+        "test_start": (boundaries[1].isoformat() if boundaries is not None else None),
         "planned_example_count": len(assignments),
         "training_example_count": counts["TRAINING"],
         "validation_example_count": counts["VALIDATION"],
@@ -802,11 +632,7 @@ def write_split_report(
 ) -> Path:
     """Persist the split report without modifying the parent dataset."""
 
-    payload = {
-        key: value
-        for key, value in report.items()
-        if key != "split_sha256"
-    }
+    payload = {key: value for key, value in report.items() if key != "split_sha256"}
 
     if report.get("split_sha256") != canonical_sha256(payload):
         raise ValueError("Split report checksum mismatch")
@@ -828,7 +654,6 @@ def write_split_report(
         "x",
         encoding="utf-8",
     ) as stream:
-
         stream.write(encoded)
         stream.write("\n")
 
@@ -840,9 +665,7 @@ def main(
 ) -> int:
     """Create an operational chronological dataset split."""
 
-    parser = argparse.ArgumentParser(
-        description="Split an operational C3 historical dataset"
-    )
+    parser = argparse.ArgumentParser(description="Split an operational C3 historical dataset")
 
     parser.add_argument(
         "--dataset",
@@ -865,7 +688,6 @@ def main(
     arguments = parser.parse_args(argv)
 
     try:
-
         dataset = json.loads(
             arguments.dataset.read_text(
                 encoding="utf-8-sig",
@@ -892,11 +714,7 @@ def main(
             arguments.output,
         )
 
-        summary = {
-            key: value
-            for key, value in report.items()
-            if key != "assignments"
-        }
+        summary = {key: value for key, value in report.items() if key != "assignments"}
 
         print(
             json.dumps(
@@ -905,14 +723,11 @@ def main(
             )
         )
 
-        print(
-            f"Operational dataset split: {output}"
-        )
+        print(f"Operational dataset split: {output}")
 
         return 0
 
     except (OSError, ValueError) as error:
-
         print(
             f"[ERROR] {error}",
             file=sys.stderr,
