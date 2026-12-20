@@ -1,0 +1,58 @@
+{
+  "description": "C4 ECDSA interop vector 2: optional-field edge cases (channel, raw_value, calibration_version, sd_status, sensor_read_error=true; battery_voltage/restart_count absent). Public material only; NO private keys.",
+  "protocol_version": "c4pkt/1",
+  "signature_algorithm": "ECDSA-P256-SHA256",
+  "trusted_root_pem": "-----BEGIN CERTIFICATE-----\nMIIBzTCCAXOgAwIBAgIUUwjMvyRnIitBiMSzSbYwrkiGtjkwCgYIKoZIzj0EAwIw\nQzELMAkGA1UEBhMCTVkxDzANBgNVBAoMBkdlb05leDEjMCEGA1UEAwwaR2VvTmV4\nIERldmVsb3BtZW50IFJvb3QgQ0EwHhcNMjYxMjE5MDUzODA4WhcNMzYxMjE2MDU0\nMzA4WjBDMQswCQYDVQQGEwJNWTEPMA0GA1UECgwGR2VvTmV4MSMwIQYDVQQDDBpH\nZW9OZXggRGV2ZWxvcG1lbnQgUm9vdCBDQTBZMBMGByqGSM49AgEGCCqGSM49AwEH\nA0IABAiFlJVRfBPxH2V3sbkY1mGIV66uwn9wh34UGHRUs5fy3daMW0nVcCbk48lj\nM3HKHV2cYp1nK49LSs8lEfvDf7yjRTBDMBIGA1UdEwEB/wQIMAYBAf8CAQAwDgYD\nVR0PAQH/BAQDAgGGMB0GA1UdDgQWBBRCWER+mrrsMuhge62foJ0f6sitvzAKBggq\nhkjOPQQDAgNIADBFAiAOmuVLazzBIJxcazXmnBqnJSljM+1XAcHD3of3oU+YBAIh\nAPg4HqE/rATrQYMuJZwCaxUwuZkdlt6IX7BOBMlBrCFy\n-----END CERTIFICATE-----\n",
+  "device_certificate_pem": "-----BEGIN CERTIFICATE-----\nMIIB/DCCAaKgAwIBAgIUBwbxRFK6YyZJPpElmBcwvkYkkDEwCgYIKoZIzj0EAwIw\nQzELMAkGA1UEBhMCTVkxDzANBgNVBAoMBkdlb05leDEjMCEGA1UEAwwaR2VvTmV4\nIERldmVsb3BtZW50IFJvb3QgQ0EwHhcNMjYxMjE5MDUzODA4WhcNMjcxMjE5MDU0\nMzA4WjAYMRYwFAYDVQQDDA1aMDEtUElQRS1CLTAyMFkwEwYHKoZIzj0CAQYIKoZI\nzj0DAQcDQgAEt4dWk9QtAW+oMSL1+b3XiuVFF41BPu4k4iI+QFTiHO+WJw8nkbSD\nxjaHRmA3PbGlEfLNSveQrrcCNh/Fn75HKaOBnjCBmzAMBgNVHRMBAf8EAjAAMA4G\nA1UdDwEB/wQEAwIHgDATBgNVHSUEDDAKBggrBgEFBQcDAjAmBgNVHREEHzAdhhtn\nZW9uZXg6ZGV2aWNlOlowMS1QSVBFLUItMDIwHQYDVR0OBBYEFKIp6jxcI1ZSdptr\njJ5D7esVrqZQMB8GA1UdIwQYMBaAFEJYRH6auuwy6GB7rZ+gnR/qyK2/MAoGCCqG\nSM49BAMCA0gAMEUCID/UHXFSbf436P3hWJba0be07Cr92W5pjPVNcEz64MUZAiEA\n96MDV67RaHQ6+zEB4AZ9vyDFysXWwsJ6OBsWc4iAvcA=\n-----END CERTIFICATE-----\n",
+  "envelope": {
+    "envelope_version": "c4pkt/1",
+    "signature_algorithm": "ECDSA-P256-SHA256",
+    "certificate_id": "sha256:2a231550639361bd4ffe634942e08caf29b3a2df690fffd896c1737fd42cffbb",
+    "signature": "MEUCIFN9JnzEEBGatWRo/Vmpn9Yh1jJx130hX+2T/x+8KMTWAiEAtwnfKD68iYDLxx43YekVn1u2ReQAlyREKiZ0ogbU0+g=",
+    "signed_fields": {
+      "protocol_version": "c4pkt/1",
+      "packet_id": "INTEROP-VEC-0002",
+      "device_id": "Z01-PIPE-B-02",
+      "zone_id": "Z01",
+      "observed_at_ms": 1797339600000,
+      "boot_id": "boot-interop-0002",
+      "sequence_no": 42,
+      "certificate_id": "sha256:2a231550639361bd4ffe634942e08caf29b3a2df690fffd896c1737fd42cffbb",
+      "signature_algorithm": "ECDSA-P256-SHA256",
+      "message_type": "TELEMETRY",
+      "measurements": [
+        {
+          "sensor_instance_id": "VC-1",
+          "sensor_type": "vc",
+          "channel": "A",
+          "raw_value": 1013.25,
+          "value": 1013.2,
+          "unit": "hPa",
+          "calibration_version": "cal-2026.1"
+        }
+      ],
+      "device_health": {
+        "battery_voltage": null,
+        "supply_current": 0.012,
+        "restart_count": null,
+        "sensor_read_error": true,
+        "sd_status": "OK"
+      }
+    },
+    "gateway": {
+      "received_at": null,
+      "rssi_dbm": null,
+      "snr_db": null,
+      "retry_count": null,
+      "gateway_id": null
+    }
+  },
+  "canonical_hex": "474e58504b543100076334706b742f310010494e5445524f502d5645432d30303032000d5a30312d504950452d422d303200035a3031000001a279c9d4800011626f6f742d696e7465726f702d30303032000000000000002a00477368613235363a32613233313535303633393336316264346666653633343934326530386361663239623361326466363930666666643839366331373337666434326366666262001145434453412d503235362d534841323536000954454c454d4554525900000001000456432d31000276630100014101408faa000000000001408fa9999999999a01000368506101000a63616c2d323032362e3100013f889374bc6a7efa0001010100024f4b",
+  "payload_sha256": "d90a52ae05b4798c1eed8598dd9d1526ec6d80ee31cda4df4838b47b1819e1b7",
+  "expected": {
+    "device_id": "Z01-PIPE-B-02",
+    "zone_id": "Z01",
+    "packet_id": "INTEROP-VEC-0002",
+    "sequence_no": 42
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "description": "C4 ECDSA packet interop vector. Public certificates and signature only; NO private keys.",
+  "protocol_version": "c4pkt/1",
+  "signature_algorithm": "ECDSA-P256-SHA256",
+  "trusted_root_pem": "-----BEGIN CERTIFICATE-----\nMIIBzjCCAXWgAwIBAgIUXGn57W0jZYNDh4i0ETOejhvr0BYwCgYIKoZIzj0EAwIw\nRDELMAkGA1UEBhMCTVkxDzANBgNVBAoMBkdlb05leDEkMCIGA1UEAwwbR2VvTmV4\nIEludGVyb3AgVGVzdCBSb290IENBMB4XDTI2MTIxNTA3MTYxMFoXDTM2MTIxMjA3\nMjExMFowRDELMAkGA1UEBhMCTVkxDzANBgNVBAoMBkdlb05leDEkMCIGA1UEAwwb\nR2VvTmV4IEludGVyb3AgVGVzdCBSb290IENBMFkwEwYHKoZIzj0CAQYIKoZIzj0D\nAQcDQgAEmChEuB+adrHq5bA9wTqvh+p0A/Ps1/Y097/+Br1eQBcmkWRDotasNeDA\nWlxv4sMickuJ5+RX6wZr6nmxQxPiJaNFMEMwEgYDVR0TAQH/BAgwBgEB/wIBADAO\nBgNVHQ8BAf8EBAMCAYYwHQYDVR0OBBYEFC7GCJ5JPFHioG5G8ijfeGPBYWTZMAoG\nCCqGSM49BAMCA0cAMEQCICmnsjEnTCQppnudc+n18wcBU/clKxPPy2KXVLxYsYI6\nAiBeg8eB7xhOAH8LKfGU6SQr4ZmU/4uGB/mkan7cCPcJRQ==\n-----END CERTIFICATE-----\n",
+  "device_certificate_pem": "-----BEGIN CERTIFICATE-----\nMIIB/TCCAaOgAwIBAgIUVoNVe3AD0zSIEwIclHlPxG+VCsAwCgYIKoZIzj0EAwIw\nRDELMAkGA1UEBhMCTVkxDzANBgNVBAoMBkdlb05leDEkMCIGA1UEAwwbR2VvTmV4\nIEludGVyb3AgVGVzdCBSb290IENBMB4XDTI2MTIxNTA3MTYxMFoXDTI3MTIxNTA3\nMjExMFowGDEWMBQGA1UEAwwNWjAxLVBJUEUtQS0wMTBZMBMGByqGSM49AgEGCCqG\nSM49AwEHA0IABPvuTq46hM58eq/EzGQV8FJmE/oO+6gvmGHwzjCYPPgjZ52UtY0I\nDtHRi6R9GBxb4YEFF01hcuYxWJW7wD1KQJOjgZ4wgZswDAYDVR0TAQH/BAIwADAO\nBgNVHQ8BAf8EBAMCB4AwEwYDVR0lBAwwCgYIKwYBBQUHAwIwJgYDVR0RBB8wHYYb\nZ2VvbmV4OmRldmljZTpaMDEtUElQRS1BLTAxMB0GA1UdDgQWBBQOIuSmPHV00GlH\n6Oo18/h+hMcRfDAfBgNVHSMEGDAWgBQuxgieSTxR4qBuRvIo33hjwWFk2TAKBggq\nhkjOPQQDAgNIADBFAiBwYjWZtO+0sdw+ta4FjIsW0CLGZXL3kS78F5zb4E461AIh\nAI7VDxfAA4KxzTAcZnYFk4MkQ8MnRDsg0a+Nw/degp//\n-----END CERTIFICATE-----\n",
+  "envelope": {
+    "envelope_version": "c4pkt/1",
+    "signature_algorithm": "ECDSA-P256-SHA256",
+    "certificate_id": "sha256:b0b36cc8fa0439382b85739093c6500675df739af70396267849a4b6d98c8568",
+    "signature": "MEUCIGFRupE3IhhZaMC/027fsxAcxxZekoui4ZO64OYetclcAiEAqyYYe6E9rtyVstJmdzFYx4SLBBuM1uGYyKRcE18j4no=",
+    "signed_fields": {
+      "protocol_version": "c4pkt/1",
+      "packet_id": "INTEROP-VEC-0001",
+      "device_id": "Z01-PIPE-A-01",
+      "zone_id": "Z01",
+      "observed_at_ms": 1797336000000,
+      "boot_id": "boot-interop-0001",
+      "sequence_no": 1,
+      "certificate_id": "sha256:b0b36cc8fa0439382b85739093c6500675df739af70396267849a4b6d98c8568",
+      "signature_algorithm": "ECDSA-P256-SHA256",
+      "message_type": "TELEMETRY",
+      "measurements": [
+        {
+          "sensor_instance_id": "PIEZO-1",
+          "sensor_type": "piezometer",
+          "channel": null,
+          "raw_value": null,
+          "value": 12.5,
+          "unit": "kPa",
+          "calibration_version": null
+        },
+        {
+          "sensor_instance_id": "TILT-1",
+          "sensor_type": "tilt",
+          "channel": null,
+          "raw_value": null,
+          "value": -0.35,
+          "unit": "deg",
+          "calibration_version": null
+        }
+      ],
+      "device_health": {
+        "battery_voltage": 4.05,
+        "supply_current": null,
+        "restart_count": 3,
+        "sensor_read_error": false,
+        "sd_status": null
+      }
+    },
+    "gateway": {
+      "received_at": null,
+      "rssi_dbm": null,
+      "snr_db": null,
+      "retry_count": null,
+      "gateway_id": null
+    }
+  },
+  "canonical_hex": "474e58504b543100076334706b742f310010494e5445524f502d5645432d30303031000d5a30312d504950452d412d303100035a3031000001a27992e6000011626f6f742d696e7465726f702d30303031000000000000000100477368613235363a62306233366363386661303433393338326238353733393039336336353030363735646637333961663730333936323637383439613462366439386338353638001145434453412d503235362d534841323536000954454c454d455452590000000200075049455a4f2d31000a7069657a6f6d6574657200000140290000000000000100036b506100000654494c542d31000474696c74000001bfd66666666666660100036465670001401033333333333300010000000000000003010000",
+  "payload_sha256": "8d979c250f1b5936b804270d6d8b435af82860530509adc8d7c202cfaf36dd1d",
+  "expected": {
+    "device_id": "Z01-PIPE-A-01",
+    "zone_id": "Z01",
+    "packet_id": "INTEROP-VEC-0001",
+    "sequence_no": 1
+  }
+}
