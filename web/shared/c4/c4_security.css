@@ -1,0 +1,31 @@
+/* C4 Security Management — component-owned styles.
+   All selectors use the c4- prefix. Generic dashboard classes
+   (panel, metric, data-table, notice, pill, empty-state) are reused
+   from shared/styles.css and are NOT redefined here. */
+
+.c4-root{display:flex;flex-direction:column;gap:18px}
+.c4-content{display:grid;gap:20px}
+.c4-view{display:grid;gap:20px}
+.c4-panel{border-left:3px solid #168b87}
+.c4-note{margin:0}
+.c4-empty{padding:26px}
+.c4-metric strong{font-variant-numeric:tabular-nums}
+.c4-badge{font-size:.6rem}
+.c4-badge--green{color:#20795e;background:#e1f6ea;border-color:#c4e5d4}
+.c4-badge--amber{color:#8b6526;background:#fff4df;border-color:#f4dfa9}
+.c4-badge--red{color:#9c3d38;background:#fdeceb;border-color:#f3c9c7}
+.c4-badge--neutral{color:#617186;background:#f0f3f8;border-color:#e2e8f0}
+.c4-table td{font-size:.74rem;vertical-align:top;overflow-wrap:anywhere}
+.c4-table-wrap{overflow-x:auto}
+.c4-table{min-width:860px}
+.c4-toolbar{align-items:flex-end}
+.c4-filter{min-width:130px}
+.c4-select{height:36px}
+.c4-evidence-list{display:grid;gap:10px}
+.c4-evidence-item{border:1px solid var(--line);border-radius:11px;background:#fff;padding:10px 14px}
+.c4-evidence-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.c4-evidence-details{margin-top:8px}
+.c4-evidence-details summary{cursor:pointer;font-size:.78rem;color:var(--accent);font-weight:650}
+.c4-evidence-json{font-size:.72rem;background:#f6f8fa;border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow-y:auto}
+@media(max-width:740px){.c4-filter{min-width:calc(50% - 12px);flex:1}.c4-toolbar .button{width:100%}}
+@media(max-width:420px){.c4-filter{min-width:100%}}

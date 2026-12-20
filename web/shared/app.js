@@ -1,6 +1,7 @@
 import { ADMIN_PAGES, CUSTOMER_PAGES, PAGE_META } from './config.js';
 import { getJson, endpoints } from './api.js';
 import { renderEvidencePage, EVIDENCE_ROUTES } from './observability.js';
+import { renderC4Route } from './c4/c4_security.js';
 
 const type = document.body.dataset.app === 'customer' ? 'customer' : 'admin';
 const pages = type === 'admin' ? ADMIN_PAGES : CUSTOMER_PAGES;
@@ -215,7 +216,12 @@ async function openDocument(id) {
   } catch(err){if(state.currentDoc===id){state.documentText=`Could not load document: ${err.message}`;renderContent();}}
 }
 
-const renderers={overview:renderOverview,sites:renderSites,devices:renderDevices,monitoring:renderMonitoring,forecasts:renderForecasts,models:renderModels,incidents:renderIncidents,users:renderUsers,customers:renderCustomers,communications:renderCommunications,audit:renderAudit,docs:renderDocs,home:renderCustomerHome,predictions:renderCustomerPredictions,warnings:renderCustomerWarnings,properties:renderCustomerProperties,profile:renderCustomerProfile};
+const renderers={overview:renderOverview,sites:renderSites,devices:renderDevices,monitoring:renderMonitoring,forecasts:renderForecasts,models:renderModels,incidents:renderIncidents,users:renderUsers,customers:renderCustomers,communications:renderCommunications,audit:renderAudit,docs:renderDocs,home:renderCustomerHome,predictions:renderCustomerPredictions,warnings:renderCustomerWarnings,properties:renderCustomerProperties,profile:renderCustomerProfile,
+'c4-overview':()=>renderC4Route('c4-overview'),'c4-devices':()=>renderC4Route('c4-devices'),
+'c4-certificates':()=>renderC4Route('c4-certificates'),'c4-integrity':()=>renderC4Route('c4-integrity'),
+'c4-replay':()=>renderC4Route('c4-replay'),'c4-anomalies':()=>renderC4Route('c4-anomalies'),
+'c4-quarantine':()=>renderC4Route('c4-quarantine'),'c4-assessments':()=>renderC4Route('c4-assessments'),
+'c4-evidence':()=>renderC4Route('c4-evidence'),'c4-events':()=>renderC4Route('c4-events')};
 function currentRoute() {const target=location.hash.slice(1);return pages.some(p=>p.id===target)?target:defaultPage;}
 let contentSlot;
 function renderContent(focus) {
