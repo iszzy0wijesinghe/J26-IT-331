@@ -1,0 +1,402 @@
+"""PostgreSQL accepted telemetry integration tests."""
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
+
+from components.c4_trust.accepted_telemetry import AcceptedTelemetryError
+from components.c4_trust.c1_handoff import PostgresC1HandoffWorker
+from components.c4_trust.postgres_accepted import (
+    PostgresAcceptedTelemetrySink,
+    PostgresAcceptedTelemetryStore,
+)
+from shared.config.settings import get_settings
+from shared.contracts.c4_trust import C4TrustAssessment
+from shared.contracts.telemetry import MeasurementEntry, TelemetryPacket
+from shared.enums import C4RoutingOutcome, C4TrustLabel, SourceOrigin
+
+NOW = datetime.now(UTC)
+
+
+@pytest.fixture
+def pg_connection():
+    engine = create_engine(get_settings().database_url)
+
+    try:
+        with engine.connect() as connection:
+            with connection.begin():
+                connection.execute(text("""
+                    CREATE TEMP TABLE c4_accepted_telemetry (
+                        observation_id TEXT PRIMARY KEY,
+                        packet_id TEXT UNIQUE NOT NULL,
+                        device_id TEXT NOT NULL,
+                        zone_id TEXT NOT NULL,
+                        received_at TIMESTAMPTZ NOT NULL,
+                        telemetry_data JSONB NOT NULL,
+                        c4_assessment_id TEXT NOT NULL,
+                        c4_outcome TEXT CHECK (c4_outcome = 'ACCEPT'),
+                        source_origin TEXT NOT NULL,
+                        created_at TIMESTAMPTZ NOT NULL
+                    ) ON COMMIT PRESERVE ROWS
+                """))
+
+            yield connection
+
+    finally:
+        engine.dispose()
+
+
+def make_packet(value=0.42):
+    return TelemetryPacket(
+        schema_version="1.0",
+        packet_id="PKT-1",
+        device_id="DEV-1",
+        zone_id="Z01",
+        boot_id="BOOT-1",
+        sequence_no=1,
+        observed_at=NOW,
+        received_at=NOW,
+        source_origin=SourceOrigin.SIMULATED,
+        measurements=[
+            MeasurementEntry(
+                sensor_instance_id="SM-1",
+                sensor_type="soil_moisture",
+                value=value,
+                unit="fraction",
+            )
+        ],
+    )
+
+
+def make_assessment(packet, outcome="ACCEPT"):
+    labels = {
+        "ACCEPT": C4TrustLabel.TRUSTED,
+        "QUARANTINE": C4TrustLabel.SUSPICIOUS,
+        "REJECT": C4TrustLabel.UNTRUSTED,
+    }
+
+    return C4TrustAssessment(
+        schema_version="1.0",
+        assessment_id="ASSESSMENT-1",
+        packet_id=packet.packet_id,
+        device_id=packet.device_id,
+        trust_label=labels[outcome],
+        mandatory_security_pass=outcome != "REJECT",
+        routing_outcome=C4RoutingOutcome(outcome),
+        generated_at=NOW,
+    )
+
+
+def test_postgres_accepted_insert_read(pg_connection):
+    packet = make_packet()
+
+    with Session(bind=pg_connection) as session:
+        sink = PostgresAcceptedTelemetrySink()
+
+        assert sink.accept(packet, make_assessment(packet), session)
+        session.commit()
+
+    with Session(bind=pg_connection) as session:
+        store = PostgresAcceptedTelemetryStore(session)
+
+        assert store.count() == 1
+
+        records = store.list_records(
+            zone_id="Z01",
+            source_origin=SourceOrigin.SIMULATED,
+        )
+
+        assert len(records) == 1
+        assert records[0].packet_id == packet.packet_id
+
+        assert store.list_records(
+            source_origin=SourceOrigin.PHYSICAL_DEMO
+        ) == []
+
+
+@pytest.mark.parametrize("outcome", ["REJECT", "QUARANTINE"])
+def test_postgres_accepted_blocks_nonaccept(pg_connection, outcome):
+    packet = make_packet()
+
+    with Session(bind=pg_connection) as session:
+        sink = PostgresAcceptedTelemetrySink()
+
+        with pytest.raises(AcceptedTelemetryError):
+            sink.accept(packet, make_assessment(packet, outcome), session)
+
+        assert PostgresAcceptedTelemetryStore(session).count() == 0
+
+
+@pytest.mark.parametrize("field", ["device_id", "packet_id"])
+def test_postgres_accepted_blocks_identity_mismatch(pg_connection, field):
+    packet = make_packet()
+
+    assessment = make_assessment(packet).model_copy(
+        update={field: "WRONG-ID"}
+    )
+
+    with Session(bind=pg_connection) as session:
+        with pytest.raises(AcceptedTelemetryError, match="identity mismatch"):
+            PostgresAcceptedTelemetrySink().accept(
+                packet, assessment, session
+            )
+
+
+def test_postgres_accepted_idempotency_and_conflict(pg_connection):
+    packet = make_packet()
+
+    with Session(bind=pg_connection) as session:
+        sink = PostgresAcceptedTelemetrySink()
+
+        assert sink.accept(packet, make_assessment(packet), session)
+        assert not sink.accept(packet, make_assessment(packet), session)
+
+        modified_packet = make_packet(value=0.95)
+
+        with pytest.raises(AcceptedTelemetryError, match="content conflict"):
+            sink.accept(
+                modified_packet,
+                make_assessment(modified_packet),
+                session,
+            )
+
+        assert PostgresAcceptedTelemetryStore(session).count() == 1
+
+
+def test_postgres_accepted_rollback(pg_connection):
+    packet = make_packet()
+
+    with Session(bind=pg_connection) as session:
+        PostgresAcceptedTelemetrySink().accept(
+            packet, make_assessment(packet), session
+        )
+
+        session.rollback()
+
+    with Session(bind=pg_connection) as session:
+        assert PostgresAcceptedTelemetryStore(session).count() == 0
+
+
+def test_postgres_accepted_blocks_duplicate_reason(pg_connection):
+    packet = make_packet()
+
+    assessment = make_assessment(packet).model_copy(
+        update={"reason_codes": ["DUPLICATE_RETRANSMISSION"]}
+    )
+
+    with Session(bind=pg_connection) as session:
+        with pytest.raises(AcceptedTelemetryError):
+            PostgresAcceptedTelemetrySink().accept(
+                packet, assessment, session
+            )
+
+        assert PostgresAcceptedTelemetryStore(session).count() == 0
+
+
+@pytest.fixture
+def handoff_connection(pg_connection):
+    with pg_connection.begin():
+        pg_connection.execute(text("""
+            CREATE TEMP TABLE c4_c1_delivery_receipts (
+                observation_id TEXT PRIMARY KEY
+                    REFERENCES c4_accepted_telemetry(observation_id),
+                c4_assessment_id TEXT NOT NULL,
+                processing_reference TEXT NOT NULL,
+                acknowledged_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            ) ON COMMIT PRESERVE ROWS
+        """))
+
+        pg_connection.execute(text("""
+            CREATE TEMP TABLE c1_test_results (
+                observation_id TEXT PRIMARY KEY,
+                packet_id TEXT NOT NULL
+            ) ON COMMIT PRESERVE ROWS
+        """))
+
+    return pg_connection
+
+
+def stage_for_c1(connection, packet):
+    with Session(bind=connection) as session:
+        assert PostgresAcceptedTelemetrySink().accept(
+            packet,
+            make_assessment(packet),
+            session,
+        )
+        session.commit()
+
+
+def write_c1_result(session, item):
+    session.execute(
+        text("""
+            INSERT INTO c1_test_results (
+                observation_id, packet_id
+            )
+            VALUES (:observation_id, :packet_id)
+        """),
+        {
+            "observation_id": item.observation_id,
+            "packet_id": item.packet.packet_id,
+        },
+    )
+
+    return f"c1-batch-{item.observation_id}"
+
+
+def handoff_worker(
+    connection,
+    handler=write_c1_result,
+    origin=SourceOrigin.SIMULATED,
+):
+    return PostgresC1HandoffWorker(
+        lambda: Session(bind=connection),
+        handler,
+        source_origin=origin,
+    )
+
+
+def handoff_counts(connection):
+    with Session(bind=connection) as session:
+        receipts = session.execute(
+            text("SELECT count(*) FROM c4_c1_delivery_receipts")
+        ).scalar_one()
+
+        results = session.execute(
+            text("SELECT count(*) FROM c1_test_results")
+        ).scalar_one()
+
+        return receipts, results
+
+
+def test_c1_handoff_preserves_packet_and_provenance(
+    handoff_connection,
+):
+    packet = make_packet().model_copy(update={
+        "correlation_id": "CORR-1",
+        "test_run_id": "RUN-1",
+    })
+
+    stage_for_c1(handoff_connection, packet)
+
+    def handler(session, item):
+        assert item.packet.packet_id == packet.packet_id
+        assert item.packet.measurements == packet.measurements
+        assert item.packet.correlation_id == "CORR-1"
+        assert item.packet.test_run_id == "RUN-1"
+        assert item.c4_assessment_id == "ASSESSMENT-1"
+
+        return write_c1_result(session, item)
+
+    worker = handoff_worker(handoff_connection, handler)
+
+    receipt = worker.process_next()
+
+    assert receipt is not None
+    assert receipt.packet_id == packet.packet_id
+    assert worker.process_next() is None
+    assert handoff_counts(handoff_connection) == (1, 1)
+
+
+def test_c1_handoff_rolls_back_failed_processing(
+    handoff_connection,
+):
+    stage_for_c1(handoff_connection, make_packet())
+
+    def broken_handler(session, item):
+        write_c1_result(session, item)
+        raise RuntimeError("C1 processing failed")
+
+    broken = handoff_worker(
+        handoff_connection,
+        broken_handler,
+    )
+
+    with pytest.raises(RuntimeError, match="C1 processing failed"):
+        broken.process_next()
+
+    assert handoff_counts(handoff_connection) == (0, 0)
+
+    successful = handoff_worker(handoff_connection)
+
+    assert successful.process_next() is not None
+    assert handoff_counts(handoff_connection) == (1, 1)
+
+
+def test_c1_handoff_requires_processing_reference(
+    handoff_connection,
+):
+    stage_for_c1(handoff_connection, make_packet())
+
+    def invalid_handler(session, item):
+        write_c1_result(session, item)
+        return ""
+
+    worker = handoff_worker(
+        handoff_connection,
+        invalid_handler,
+    )
+
+    with pytest.raises(ValueError, match="processing reference"):
+        worker.process_next()
+
+    assert handoff_counts(handoff_connection) == (0, 0)
+
+
+def test_c1_handoff_filters_source_origin(
+    handoff_connection,
+):
+    stage_for_c1(handoff_connection, make_packet())
+
+    other_origin = next(
+        origin
+        for origin in SourceOrigin
+        if origin is not SourceOrigin.SIMULATED
+    )
+
+    worker = handoff_worker(
+        handoff_connection,
+        origin=other_origin,
+    )
+
+    assert worker.process_next() is None
+    assert handoff_counts(handoff_connection) == (0, 0)
+
+
+def test_c1_handoff_processes_oldest_packet_first(
+    handoff_connection,
+):
+    first = make_packet()
+
+    second = first.model_copy(update={
+        "packet_id": "PKT-2",
+        "received_at": NOW + timedelta(seconds=5),
+    })
+
+    stage_for_c1(handoff_connection, second)
+    stage_for_c1(handoff_connection, first)
+
+    worker = handoff_worker(handoff_connection)
+
+    assert worker.process_next().packet_id == first.packet_id
+    assert worker.process_next().packet_id == second.packet_id
+    assert worker.process_next() is None
+    assert handoff_counts(handoff_connection) == (2, 2)
+
+
+def test_c1_handoff_excludes_invalid_outcome(
+    handoff_connection,
+):
+    stage_for_c1(handoff_connection, make_packet())
+
+    with handoff_connection.begin():
+        handoff_connection.execute(text("""
+            UPDATE pg_temp.c4_accepted_telemetry
+            SET c4_outcome = NULL
+        """))
+
+    worker = handoff_worker(handoff_connection)
+
+    assert worker.process_next() is None
+    assert handoff_counts(handoff_connection) == (0, 0)
