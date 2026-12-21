@@ -2232,3 +2232,269 @@ def test_frozen_research_full_pipeline(
         "threshold": runtime.threshold,
         "production_approved": False,
     }, indent=2))
+
+
+def test_frozen_research_dynamic_mode_context(
+    world,
+    research_model_settings,
+    monkeypatch,
+):
+    from components.c4_trust.behavioral_features import (
+        MODE_INTERVALS_SECONDS,
+    )
+    from components.c4_trust.postgres_behavioral import (
+        PostgresBehavioralFeatureExtractor,
+    )
+    from components.c4_trust.research_mode_context import (
+        ResearchModeTimeline,
+        applied_mode_from_ack,
+    )
+    from components.c4_trust.research_worker import (
+        build_research_worker,
+    )
+    from shared.contracts.commands import (
+        CommandAcknowledgement,
+        DeviceCommand,
+    )
+    from shared.enums import (
+        CommandStatus,
+        CommandType,
+        OperatingMode,
+    )
+
+    connection, ca, simulator, now = world
+
+    directory, digest = research_model_settings
+
+    base = (
+        now - timedelta(seconds=150)
+    ).replace(microsecond=0)
+
+    schedule = [
+        (0, OperatingMode.IDLE),
+        (60, OperatingMode.RISK),
+        (75, OperatingMode.WARNING),
+        (80, OperatingMode.EMERGENCY),
+    ]
+
+    policy = {
+        ("research-v1", mode): interval
+        for mode, interval in MODE_INTERVALS_SECONDS.items()
+    }
+
+    records = []
+    plan = {}
+
+    for index, (offset, mode) in enumerate(schedule):
+        observed = base + timedelta(seconds=offset)
+        applied = observed - timedelta(seconds=2)
+
+        command = DeviceCommand(
+            schema_version="1.0",
+            command_id=f"MODE-CMD-{index}",
+            target_device_id="DEV-1",
+            zone_id="Z01",
+            command_type=CommandType.APPLY_MODE,
+            requested_mode=mode,
+            policy_version="research-v1",
+            issued_at=observed - timedelta(seconds=10),
+            expires_at=observed + timedelta(seconds=10),
+        )
+
+        acknowledgement = CommandAcknowledgement(
+            schema_version="1.0",
+            command_id=command.command_id,
+            device_id="DEV-1",
+            received_at=observed - timedelta(seconds=5),
+            applied_at=applied,
+            status=CommandStatus.APPLIED,
+            active_mode=mode,
+            active_policy_version="research-v1",
+        )
+
+        records.append(
+            applied_mode_from_ack(
+                command,
+                acknowledgement,
+                server_received_at=(
+                    observed - timedelta(seconds=1)
+                ),
+                policy_intervals=policy,
+                source_origin=SourceOrigin.SIMULATED,
+            )
+        )
+
+        plan[f"MODE-STAGE-{index}"] = observed
+
+    timeline = ResearchModeTimeline(tuple(records))
+
+    def resolve_context(session, record):
+        return timeline.resolve(
+            device_id=record.expected_device_id,
+            zone_id=record.expected_zone,
+            observed_at=plan[record.staging_id],
+            known_at=record.received_at,
+            source_origin=record.source_origin,
+        )
+
+    captured = []
+
+    original_extract = (
+        PostgresBehavioralFeatureExtractor.extract
+    )
+
+    def capture_extract(self, **kwargs):
+        features = original_extract(
+            self,
+            **kwargs,
+        )
+
+        captured.append(dict(features))
+
+        return features
+
+    monkeypatch.setattr(
+        PostgresBehavioralFeatureExtractor,
+        "extract",
+        capture_extract,
+    )
+
+    runner = build_research_worker(
+        lambda: Session(bind=connection),
+        ca.certificate,
+        context_resolver=resolve_context,
+        model_directory=directory,
+        expected_bundle_sha256=digest,
+        worker_id="dynamic-mode-research-worker",
+    )
+
+    results = []
+
+    for index, (_, mode) in enumerate(schedule):
+        staging_id = f"MODE-STAGE-{index}"
+
+        envelope = simulator.sign_telemetry(
+            packet_id=f"MODE-PACKET-{index}",
+            sequence_no=index + 1,
+            observed_at=plan[staging_id],
+        ).envelope
+
+        stage(
+            world,
+            json.dumps(envelope).encode(),
+            staging_id=staging_id,
+        )
+
+        result = runner.process_next(now=now)
+
+        assert result.assessment is not None
+        assert result.assessment.mandatory_security_pass
+
+        score = result.assessment.behavioural_score
+
+        assert score is not None
+        assert 0.0 <= score <= 1.0
+
+        features = captured[-1]
+
+        assert features["operating_mode"] == mode.value
+
+        assert features["expected_interval_seconds"] == (
+            MODE_INTERVALS_SECONDS[mode.value]
+        )
+
+        results.append({
+            "mode": mode.value,
+            "expected_interval": (
+                features["expected_interval_seconds"]
+            ),
+            "actual_interval": features["packet_interval_s"],
+            "ml_score": score,
+            "routing_status": result.status.value,
+        })
+
+    assert len(captured) == 4
+
+    assert counts(world)["c4_behavioral_decisions"] == 4
+
+
+    # Dynamic mode burst evaluation.
+    burst_results = []
+
+    for index in range(5):
+        staging_id = f"MODE-BURST-{index}"
+
+        observed = base + timedelta(
+            seconds=81 + index
+        )
+
+        plan[staging_id] = observed
+
+        envelope = simulator.sign_telemetry(
+            packet_id=f"MODE-BURST-PACKET-{index}",
+            sequence_no=index + 5,
+            observed_at=observed,
+        ).envelope
+
+        stage(
+            world,
+            json.dumps(envelope).encode(),
+            staging_id=staging_id,
+        )
+
+        result = runner.process_next(now=now)
+
+        assert result.assessment is not None
+        assert result.assessment.mandatory_security_pass
+
+        score = result.assessment.behavioural_score
+
+        assert score is not None
+        assert 0 <= score <= 1
+
+        features = captured[-1]
+
+        assert features["operating_mode"] == "EMERGENCY"
+        assert features["expected_interval_seconds"] == 5.0
+        assert features["packet_interval_s"] == 1.0
+
+        burst_results.append({
+            "scenario": "BURST_AFTER_MODE_CHANGE",
+            "expected_interval": 5.0,
+            "actual_interval": 1.0,
+            "ml_score": score,
+            "routing_status": result.status.value,
+        })
+
+    print("===== DYNAMIC MODE BURST RESULTS =====")
+    print(json.dumps(burst_results, indent=2))
+
+    assert len(captured) == 9
+    assert counts(world)["c4_behavioral_decisions"] == 9
+
+    # An invalid signature must not reach behavioral inference.
+    modified = json.loads(make_raw(world))
+    modified["signed_fields"]["sequence_no"] += 100
+
+    plan["MODE-TAMPERED"] = now - timedelta(seconds=1)
+
+    stage(
+        world,
+        json.dumps(modified).encode(),
+        staging_id="MODE-TAMPERED",
+    )
+
+    rejected = runner.process_next(now=now)
+
+    assert rejected.status is InboxStatus.REJECTED
+    assert not rejected.assessment.mandatory_security_pass
+
+    assert len(captured) == 9
+    assert counts(world)["c4_behavioral_decisions"] == 9
+
+    print(json.dumps(results, indent=2))
+    print("SUCCESS: Dynamic mode context reached ML features.")
+    print("Invalid signature excluded from ML: True")
+    print("Source origin: SIMULATED")
+    print("Production approved: False")
+
