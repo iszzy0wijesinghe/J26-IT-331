@@ -219,3 +219,39 @@ and inspection controls worked correctly.
 
 The 17 frontend tests are included in the unit-test total.
 Automated browser-level interaction coverage remains pending.
+
+## Frontend consistency checkpoint: 2026-12-21
+
+### Unified C4 evidence dashboard
+
+- Consistent summary cards, investigation controls, tables and panel styling
+  across the C4 evidence views.
+- Shared device ID, packet ID, routing outcome and reason-code filtering.
+- Page-specific charts generated from matching stored evidence.
+- Device-level routing outcome distributions.
+- Certificate fingerprint evidence distributions.
+- Mandatory security check breakdowns.
+- Behavioral suspicious-class score distributions.
+- Replay, rejection and security alert reason distributions.
+- Quarantine and security event category distributions.
+- Explicit empty and missing-evidence states.
+- Improved responsive table and chart layouts.
+- Read-only Core evidence routes and existing refresh mechanisms preserved.
+
+### Evidence accuracy
+
+- Missing mandatory gate results are not presented as failures.
+- Missing replay/recovery flags are distinguished from false values.
+- Unsafe numeric certificate serials are not displayed as exact identifiers.
+- Historical evidence is distinguished from current registry lifecycle state.
+- Payload hashes alone are not treated as proof of authentication.
+- Chart counts describe matching loaded evidence, not guaranteed complete
+  historical totals.
+- Multiple reason codes may belong to the same assessment.
+
+### Remaining limitations
+
+- Lossless certificate serial representation requires backend serialization.
+- Source-level frontend tests do not replace full browser behavior testing.
+- The dashboard remains a read-only local research preview.
+- Physical telemetry and production readiness require separate validation.
