@@ -1,0 +1,16 @@
+{
+    "policy_version": "1.0.0",
+    "lookback_seconds": 7776000,
+    "minimum_samples": 100,
+    "minimum_history_seconds": 604800,
+    "minimum_distinct_days": 7,
+    "maximum_latest_age_seconds": 86400,
+    "quantile_levels": [
+        0.05,
+        0.50,
+        0.90,
+        0.95,
+        0.99
+    ],
+    "allowed_recovery_provenance": []
+}

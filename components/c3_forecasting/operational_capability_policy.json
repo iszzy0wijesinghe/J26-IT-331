@@ -1,0 +1,9 @@
+{
+    "minimum_calibration_samples": 30,
+    "minimum_monitoring_samples": 20,
+    "minimum_actual_coverage": 0.90,
+    "minimum_nominal_interval_coverage": 0.90,
+    "minimum_persistence_skill": 0.01,
+    "maximum_monitor_age_seconds": 86400,
+    "maximum_forecast_age_seconds": 3600
+}
