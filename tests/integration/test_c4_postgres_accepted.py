@@ -15,7 +15,12 @@ from components.c4_trust.postgres_accepted import (
 from shared.config.settings import get_settings
 from shared.contracts.c4_trust import C4TrustAssessment
 from shared.contracts.telemetry import MeasurementEntry, TelemetryPacket
-from shared.enums import C4RoutingOutcome, C4TrustLabel, SourceOrigin
+from shared.enums import (
+    C4RoutingOutcome,
+    C4TrustLabel,
+    ProcessingStatus,
+    SourceOrigin,
+)
 
 NOW = datetime.now(UTC)
 
@@ -400,3 +405,195 @@ def test_c1_handoff_excludes_invalid_outcome(
 
     assert worker.process_next() is None
     assert handoff_counts(handoff_connection) == (0, 0)
+
+
+
+# Additional C4-to-C1 handoff regression tests
+
+
+def test_c1_handoff_preserves_multiple_measurements(handoff_connection):
+    original = make_packet()
+
+    packet = original.model_copy(
+        update={
+            "measurements": [
+                MeasurementEntry(
+                    sensor_instance_id="SM-1",
+                    sensor_type="soil_moisture",
+                    raw_value=420,
+                    value=0.42,
+                    unit="fraction",
+                    calibration_version="CAL-1",
+                ),
+                MeasurementEntry(
+                    sensor_instance_id="TEMP-1",
+                    sensor_type="temperature",
+                    value=27.5,
+                    unit="celsius",
+                ),
+                MeasurementEntry(
+                    sensor_instance_id="TILT-1",
+                    sensor_type="tilt",
+                    value=1.25,
+                    unit="degree",
+                ),
+            ],
+            "device_health": original.device_health.model_copy(
+                update={"battery_voltage": 3.8}
+            ),
+            "correlation_id": "MULTI-CORR-1",
+            "test_run_id": "MULTI-RUN-1",
+        }
+    )
+
+    stage_for_c1(handoff_connection, packet)
+
+    def handler(session, item):
+        restored = item.packet
+
+        assert restored.packet_id == packet.packet_id
+        assert restored.device_id == packet.device_id
+        assert restored.zone_id == packet.zone_id
+        assert restored.boot_id == packet.boot_id
+        assert restored.sequence_no == packet.sequence_no
+        assert restored.observed_at == packet.observed_at
+        assert restored.received_at == packet.received_at
+        assert restored.source_origin == packet.source_origin
+        assert restored.correlation_id == packet.correlation_id
+        assert restored.test_run_id == packet.test_run_id
+        assert restored.measurements == packet.measurements
+        assert restored.device_health == packet.device_health
+        assert len(restored.measurements) == 3
+
+        return write_c1_result(session, item)
+
+    worker = handoff_worker(handoff_connection, handler)
+
+    assert worker.process_next() is not None
+    assert worker.process_next() is None
+    assert handoff_counts(handoff_connection) == (1, 1)
+
+
+def test_c1_handoff_new_worker_does_not_repeat_acknowledged_packet(
+    handoff_connection,
+):
+    stage_for_c1(handoff_connection, make_packet())
+
+    first_worker = handoff_worker(handoff_connection)
+    receipt = first_worker.process_next()
+
+    assert receipt is not None
+
+    def unexpected_handler(session, item):
+        pytest.fail("Acknowledged packet was delivered again")
+
+    new_worker = handoff_worker(
+        handoff_connection,
+        unexpected_handler,
+    )
+
+    assert new_worker.process_next() is None
+    assert handoff_counts(handoff_connection) == (1, 1)
+
+
+def test_c1_handoff_separates_mixed_source_records(handoff_connection):
+    simulated = make_packet()
+
+    synthetic = simulated.model_copy(
+        update={
+            "packet_id": "PKT-SYNTHETIC-1",
+            "source_origin": SourceOrigin.SYNTHETIC,
+        }
+    )
+
+    stage_for_c1(handoff_connection, simulated)
+    stage_for_c1(handoff_connection, synthetic)
+
+    def simulated_handler(session, item):
+        assert item.packet.source_origin is SourceOrigin.SIMULATED
+        return write_c1_result(session, item)
+
+    simulated_worker = handoff_worker(
+        handoff_connection,
+        simulated_handler,
+        origin=SourceOrigin.SIMULATED,
+    )
+
+    receipt = simulated_worker.process_next()
+
+    assert receipt is not None
+    assert receipt.packet_id == simulated.packet_id
+    assert simulated_worker.process_next() is None
+    assert handoff_counts(handoff_connection) == (1, 1)
+
+    def synthetic_handler(session, item):
+        assert item.packet.source_origin is SourceOrigin.SYNTHETIC
+        return write_c1_result(session, item)
+
+    synthetic_worker = handoff_worker(
+        handoff_connection,
+        synthetic_handler,
+        origin=SourceOrigin.SYNTHETIC,
+    )
+
+    receipt = synthetic_worker.process_next()
+
+    assert receipt is not None
+    assert receipt.packet_id == synthetic.packet_id
+    assert synthetic_worker.process_next() is None
+    assert handoff_counts(handoff_connection) == (2, 2)
+
+
+@pytest.mark.parametrize("invalid_reference", [None, 123, "   "])
+def test_c1_handoff_rolls_back_invalid_acknowledgement(
+    handoff_connection,
+    invalid_reference,
+):
+    stage_for_c1(handoff_connection, make_packet())
+
+    def handler(session, item):
+        write_c1_result(session, item)
+        return invalid_reference
+
+    worker = handoff_worker(handoff_connection, handler)
+
+    with pytest.raises(ValueError, match="processing reference"):
+        worker.process_next()
+
+    assert handoff_counts(handoff_connection) == (0, 0)
+
+    retry = handoff_worker(handoff_connection)
+
+    assert retry.process_next() is not None
+    assert retry.process_next() is None
+    assert handoff_counts(handoff_connection) == (1, 1)
+
+
+
+@pytest.mark.parametrize(
+    "updates",
+    [
+        {"trust_label": C4TrustLabel.SUSPICIOUS},
+        {"trust_label": C4TrustLabel.UNTRUSTED},
+        {"processing_status": ProcessingStatus.MODEL_UNAVAILABLE},
+        {"reason_codes": ["MODEL_UNAVAILABLE"]},
+    ],
+)
+def test_postgres_accepted_blocks_inconsistent_assessment(
+    pg_connection,
+    updates,
+):
+    packet = make_packet()
+
+    # Intentionally inconsistent assessment to test the sink boundary.
+    assessment = make_assessment(packet).model_copy(update=updates)
+
+    with Session(bind=pg_connection) as session:
+        with pytest.raises(AcceptedTelemetryError):
+            PostgresAcceptedTelemetrySink().accept(
+                packet,
+                assessment,
+                session,
+            )
+
+        assert PostgresAcceptedTelemetryStore(session).count() == 0
