@@ -20,12 +20,14 @@ class MonitoringAccess:
     allowed_origins: frozenset[SourceOrigin]
     allowed_zones: frozenset[str] = frozenset()
     allow_all_zones: bool = False
+    allow_global_ingestion: bool = False
 
 
 def build_c4_monitoring_router(
     *,
     session_factory: Callable[[], Session],
     authorize: Callable[..., MonitoringAccess],
+    ingestion_snapshot: Callable[[Session, datetime], dict] | None = None,
 ) -> APIRouter:
     """Create the router without mounting it or bypassing Core auth."""
 
@@ -91,6 +93,18 @@ def build_c4_monitoring_router(
                     window_end=end,
                     zone_id=zone,
                 )
+
+                if (
+                    ingestion_snapshot is not None
+                    and access.allow_global_ingestion is True
+                    and access.allow_all_zones is True
+                    and source is SourceOrigin.SIMULATED
+                    and zone is None
+                ):
+                    result["ingestion"] = ingestion_snapshot(
+                        session,
+                        end,
+                    )
 
         except Exception:
             # Never expose database credentials or internal SQL errors.

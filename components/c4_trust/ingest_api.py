@@ -15,8 +15,14 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from components.c4_trust.inbox import InboxRecord
+from components.c4_trust.ingest_admission import SlidingWindowIngestLimiter
 from components.c4_trust.packet_envelope import MAX_ENVELOPE_BYTES
 from components.c4_trust.postgres_inbox import PostgresInboxStore
+from components.c4_trust.postgres_ingest_capacity import (
+    InboxAdmissionBusy,
+    InboxCapacityError,
+    PostgresInboxCapacityGuard,
+)
 from shared.enums import SourceOrigin
 
 
@@ -49,6 +55,8 @@ def build_c4_ingest_router(
     session_factory: Callable[[], AbstractContextManager[Session]],
     authorize: Callable[..., IngestBinding],
     max_attempts: int = 3,
+    rate_limiter: SlidingWindowIngestLimiter | None = None,
+    capacity_guard: PostgresInboxCapacityGuard | None = None,
 ) -> APIRouter:
     """Prepare the router for authenticated Core mounting."""
 
@@ -72,6 +80,9 @@ def build_c4_ingest_router(
     def persist(record: InboxRecord) -> None:
         with session_factory() as session:
             with session.begin():
+                if capacity_guard is not None:
+                    capacity_guard.ensure_available(session, record)
+
                 inserted = PostgresInboxStore(session).enqueue(record)
 
                 if not inserted:
@@ -84,6 +95,25 @@ def build_c4_ingest_router(
         binding: IngestBinding = authorization_dependency,
     ) -> dict:
         require_binding(binding)
+
+        if rate_limiter is not None:
+            admission = rate_limiter.admit((
+                binding.source_origin.value,
+                binding.expected_device_id,
+                binding.expected_zone,
+            ))
+
+            if not admission.allowed:
+                raise HTTPException(
+                    status_code=429,
+                    detail="Telemetry ingestion rate limit exceeded",
+                    headers={
+                        "Retry-After": str(
+                            admission.retry_after_seconds
+                        ),
+                        "Cache-Control": "no-store",
+                    },
+                )
 
         content_type = request.headers.get("content-type", "")
         media_type = content_type.split(";", 1)[0].strip().lower()
@@ -155,6 +185,27 @@ def build_c4_ingest_router(
 
         try:
             await run_in_threadpool(persist, record)
+
+        except InboxAdmissionBusy:
+            raise HTTPException(
+                status_code=503,
+                detail="Telemetry inbox temporarily busy",
+                headers={
+                    "Retry-After": "1",
+                    "Cache-Control": "no-store",
+                },
+            ) from None
+
+        except InboxCapacityError:
+            raise HTTPException(
+                status_code=503,
+                detail="Telemetry inbox capacity unavailable",
+                headers={
+                    "Retry-After": "30",
+                    "Cache-Control": "no-store",
+                },
+            ) from None
+
         except Exception:
             raise HTTPException(
                 status_code=503,

@@ -15,6 +15,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from apps.observability.read import get_dashboard_page
+from components.c4_trust.ingest_admission import SlidingWindowIngestLimiter
 from components.c4_trust.ingest_api import (
     IngestBinding,
     build_c4_ingest_router,
@@ -22,6 +23,11 @@ from components.c4_trust.ingest_api import (
 from components.c4_trust.monitoring_api import (
     MonitoringAccess,
     build_c4_monitoring_router,
+)
+from components.c4_trust.postgres_inbox_retention import PostgresInboxRetentionPlanner
+from components.c4_trust.postgres_ingest_capacity import PostgresInboxCapacityGuard
+from components.c4_trust.research_ingestion_monitoring import (
+    build_research_ingestion_snapshot,
 )
 from components.c4_trust.research_runtime import (
     ResearchRuntime,
@@ -170,6 +176,7 @@ def authorize_monitoring(
             SourceOrigin.SIMULATED
         }),
         allow_all_zones=True,
+        allow_global_ingestion=True,
     )
 
 
@@ -177,10 +184,29 @@ def session_factory():
     return app.state.runtime.session_factory()
 
 
+research_rate_limiter = SlidingWindowIngestLimiter()
+
+research_capacity_guard = PostgresInboxCapacityGuard()
+
+research_retention_planner = PostgresInboxRetentionPlanner()
+
+
+def research_ingestion_snapshot(session, as_of):
+    return build_research_ingestion_snapshot(
+        session,
+        rate_limiter=research_rate_limiter,
+        capacity_guard=research_capacity_guard,
+        retention_planner=research_retention_planner,
+        as_of=as_of,
+    )
+
+
 app.include_router(
     build_c4_ingest_router(
         session_factory=session_factory,
         authorize=authorize_ingest,
+        rate_limiter=research_rate_limiter,
+        capacity_guard=research_capacity_guard,
     )
 )
 
@@ -188,6 +214,7 @@ app.include_router(
     build_c4_monitoring_router(
         session_factory=session_factory,
         authorize=authorize_monitoring,
+        ingestion_snapshot=research_ingestion_snapshot,
     )
 )
 
