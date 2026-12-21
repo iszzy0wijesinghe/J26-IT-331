@@ -114,6 +114,79 @@ def envelope(sim, **kw) -> bytes:
     return json.dumps(sim.sign_telemetry(**kw).envelope).encode()
 
 
+def validate_reports(
+    reports: list[dict],
+    expected_valid_routing: str,
+) -> list[str]:
+    """Validate simulated diagnostic outcomes."""
+
+    expected = {
+        "valid": (
+            expected_valid_routing,
+            expected_valid_routing == "ACCEPT",
+        ),
+        "tampered-payload": ("REJECT", False),
+        "stale": ("REJECT", False),
+        "replay-duplicate": (expected_valid_routing, False),
+        "backwards-sequence": ("REJECT", False),
+        "unknown-device": ("BLOCKED", False),
+        "disabled-device": ("REJECT", False),
+        "wrong-zone": ("BLOCKED", False),
+    }
+
+    blocked_reasons = {
+        "unknown-device": "TelemetryAdapterError: device_id mismatch:",
+        "wrong-zone": "TelemetryAdapterError: zone_id mismatch:",
+    }
+
+    errors = []
+    seen = set()
+
+    for report in reports:
+        scenario = report.get("scenario")
+
+        if scenario not in expected:
+            errors.append(f"Unexpected scenario: {scenario}")
+            continue
+
+        if scenario in seen:
+            errors.append(f"Repeated scenario: {scenario}")
+
+        seen.add(scenario)
+
+        routing, forwarded = expected[scenario]
+
+        if report.get("routing") != routing:
+            errors.append(f"{scenario}: incorrect routing")
+
+        if report.get("downstream_called") is not forwarded:
+            errors.append(f"{scenario}: incorrect downstream delivery")
+
+        if scenario in blocked_reasons:
+            if report.get("error") != "TelemetryAdapterError":
+                errors.append(f"{scenario}: incorrect block error")
+
+            if not any(
+                reason.startswith(blocked_reasons[scenario])
+                for reason in report.get("reasons", [])
+            ):
+                errors.append(f"{scenario}: incorrect block reason")
+
+        elif report.get("error") is not None:
+            errors.append(f"{scenario}: unexpected processing error")
+
+        if scenario == "replay-duplicate":
+            if "DUPLICATE_RETRANSMISSION" not in report.get(
+                "reasons", []
+            ):
+                errors.append("Duplicate reason code missing")
+
+    for scenario in sorted(set(expected) - seen):
+        errors.append(f"Missing scenario: {scenario}")
+
+    return errors
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--json", action="store_true",
@@ -135,7 +208,7 @@ def main() -> int:
     events: list = []
     reports: list[dict] = []
 
-    # 1. Valid signed packet -> ACCEPT -> downstream (C1) called.
+    # 1. Valid signed packet -> behavioral routing.
     valid_raw = envelope(sim, observed_at=NOW - timedelta(seconds=5))
     reports.append(run_one(service, sim, downstream, events,
                            "valid", valid_raw))
@@ -154,7 +227,7 @@ def main() -> int:
     reports.append(run_one(service, sim, downstream, events, "stale",
                            envelope(sim, observed_at=NOW - timedelta(hours=2))))
 
-    # 4. Exact replay of scenario 1 -> REJECT (REPLAY, idempotent path).
+    # 4. Exact retransmission -> preserve routing, no redelivery.
     reports.append(run_one(service, sim, downstream, events,
                            "replay-duplicate", valid_raw))
 
@@ -188,9 +261,23 @@ def main() -> int:
                                     timedelta(seconds=4)),
                            expected_zone="Z02"))
 
+    expected_valid_routing = (
+        "QUARANTINE"
+        if args.no_model or args.suspicious
+        else "ACCEPT"
+    )
+
+    validation_errors = validate_reports(
+        reports,
+        expected_valid_routing,
+    )
+
+    for error in validation_errors:
+        print(f"VALIDATION FAILED: {error}", file=sys.stderr)
+
     if args.json:
         print(json.dumps(reports, indent=2))
-        return 0
+        return 1 if validation_errors else 0
 
     model_label = ("none" if args.no_model
                    else "suspicious" if args.suspicious else "normal")
@@ -211,7 +298,15 @@ def main() -> int:
     n_accept = sum(1 for r in reports if r["downstream_called"])
     print(f"Summary: {n_accept}/{len(reports)} packets reached downstream; "
           f"{len(events)} evidence events recorded for audit.")
-    print("QUARANTINE/REJECT packets never reach C1 — verified above.")
+    if validation_errors:
+        print("Diagnostic validation FAILED.")
+        return 1
+
+    print("Diagnostic validation PASSED.")
+    print("Blocked and rejected packets did not reach the test sink.")
+    print("Quarantined packets did not reach the test sink.")
+    print("Duplicate packets were not delivered twice.")
+    print("Actual C1 integration not verified.")
     return 0
 
 
