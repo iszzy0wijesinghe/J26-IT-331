@@ -244,3 +244,72 @@ def test_c4_alert_explorer_safe_empty_state() -> None:
     assert "No matching security alerts" in src
     assert "This does not establish a safe state." in src
     assert "not all historical alerts" in src
+
+
+
+# C4 filtered evidence visualization regression tests
+
+
+def test_c4_workspace_charts_use_filtered_evidence() -> None:
+    src = _read(C4_DIR / "c4_security.js")
+    assert "c4WorkspaceVisuals(route, matches)" in src
+    assert "c4WorkspaceVisuals('security-alerts', matches)" in src
+
+
+def test_c4_detail_chart_renderers_exist() -> None:
+    src = _read(C4_DIR / "c4_security.js")
+
+    for renderer in (
+        "c4ChartBars",
+        "c4ChartStack",
+        "c4ChartDeviceOutcomes",
+        "c4ChartIntegrityChecks",
+        "c4ChartBehavioralProbabilities",
+        "c4WorkspaceVisuals",
+    ):
+        assert f"function {renderer}(" in src
+
+
+def test_c4_detail_chart_styles_exist() -> None:
+    css = _read(C4_DIR / "c4_security.css")
+
+    for selector in (
+        ".c4-detail-chart",
+        ".c4-detail-chart-stack",
+        ".c4-detail-chart-legend",
+        ".c4-detail-chart-fill--green",
+        ".c4-detail-chart-fill--amber",
+        ".c4-detail-chart-fill--red",
+        ".c4-detail-chart-fill--neutral",
+    ):
+        assert selector in css
+
+
+def test_c4_certificate_serial_precision_guard() -> None:
+    src = _read(C4_DIR / "c4_security.js")
+
+    assert "Number.isSafeInteger(value)" in src
+    assert "Exact serial unavailable (numeric encoding)" in src
+    assert "Symbol('unidentified-certificate')" in src
+
+
+def test_c4_behavioral_chart_excludes_ineligible_evidence() -> None:
+    src = _read(C4_DIR / "c4_security.js")
+    section = src.split(
+        "function c4ChartBehavioralProbabilities(events) {", 1
+    )[1].split("function c4WorkspaceVisuals(", 1)[0]
+
+    assert "mandatory_security_pass" in section
+    assert "is_idempotent_duplicate" in section
+    assert "MODEL_UNAVAILABLE" in section
+    assert "Number.isFinite(score)" in section
+    assert "score < 0" in section
+    assert "score > 1" in section
+    assert "Math.min(9," in section
+
+
+def test_c4_reason_chart_deduplicates_per_record() -> None:
+    src = _read(C4_DIR / "c4_security.js")
+
+    assert "new Set(getLabels(e))" in src
+    assert "reason counts may overlap" in src
