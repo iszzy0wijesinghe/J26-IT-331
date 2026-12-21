@@ -20,6 +20,10 @@ from components.c4_trust.behavioral_features import BehavioralFeatureExtractor
 from components.c4_trust.c1_handoff import PostgresC1HandoffWorker
 from components.c4_trust.certificate_authority import CertificateAuthority
 from components.c4_trust.inbox import InboxRecord, InboxStatus
+from components.c4_trust.ingest_admission import (
+    IngestRatePolicy,
+    SlidingWindowIngestLimiter,
+)
 from components.c4_trust.ingest_api import (
     IngestBinding,
     build_c4_ingest_router,
@@ -27,6 +31,16 @@ from components.c4_trust.ingest_api import (
 from components.c4_trust.packet_envelope import MAX_ENVELOPE_BYTES
 from components.c4_trust.packet_signer import DeviceSimulator
 from components.c4_trust.postgres_inbox import PostgresInboxStore
+from components.c4_trust.postgres_inbox_retention import (
+    InboxRetentionPolicy,
+    PostgresInboxRetentionPlanner,
+)
+from components.c4_trust.postgres_ingest_capacity import (
+    InboxAdmissionBusy,
+    InboxCapacityError,
+    InboxCapacityPolicy,
+    PostgresInboxCapacityGuard,
+)
 from components.c4_trust.postgres_monitoring import PostgresC4Monitoring
 from components.c4_trust.postgres_processor import (
     PacketProcessingContext,
@@ -1037,6 +1051,23 @@ def test_monitoring_security_counts(monitoring_world):
     assert security["duplicate_events"] == 1
     assert security["acceptance_percentage"] == 40.0
 
+    buckets = report["activity_timeline"]["buckets"]
+
+    for field in (
+        "total_events",
+        "accepted_events",
+        "quarantined_events",
+        "rejected_events",
+    ):
+        assert sum(
+            bucket[field] for bucket in buckets
+        ) == security[field]
+
+    assert sum(
+        bucket["other_events"] for bucket in buckets
+    ) == 0
+
+
     assert report["rejection_reasons"]["SIGNATURE_INVALID"] == 1
     assert report["rejection_reasons"]["MALFORMED_ENVELOPE"] == 1
 
@@ -1172,7 +1203,7 @@ INGEST_HEADERS = {
 
 
 @pytest.fixture
-def ingest_api_client(concurrent_connections):
+def ingest_api_client(concurrent_connections, request):
     connection, _ = concurrent_connections
 
     schema = connection.execute(
@@ -1236,6 +1267,25 @@ def ingest_api_client(concurrent_connections):
         build_c4_ingest_router(
             session_factory=session_factory,
             authorize=authorize,
+            rate_limiter=(
+                SlidingWindowIngestLimiter(
+                    request.param,
+                    clock=lambda: 0.0,
+                )
+                if isinstance(
+                    getattr(request, "param", None),
+                    IngestRatePolicy,
+                )
+                else None
+            ),
+            capacity_guard=(
+                PostgresInboxCapacityGuard(request.param)
+                if isinstance(
+                    getattr(request, "param", None),
+                    InboxCapacityPolicy,
+                )
+                else None
+            ),
         )
     )
 
@@ -2497,4 +2547,2038 @@ def test_frozen_research_dynamic_mode_context(
     print("Invalid signature excluded from ML: True")
     print("Source origin: SIMULATED")
     print("Production approved: False")
+
+
+
+# Bounded PostgreSQL ingestion admission tests.
+
+
+@pytest.mark.parametrize(
+    "ingest_api_client",
+    [IngestRatePolicy(per_device_limit=2, global_limit=3)],
+    indirect=True,
+)
+def test_ingest_api_device_rate_limit(ingest_api_client):
+    client, connection, calls = ingest_api_client
+
+    for _ in range(2):
+        response = client.post(
+            INGEST_URL,
+            content=b"{}",
+            headers=INGEST_HEADERS,
+        )
+
+        assert response.status_code == 202
+
+    sessions_before = calls["sessions"]
+
+    with Session(bind=connection) as session:
+        count_before = session.execute(
+            text("SELECT COUNT(*) FROM c4_ingest_inbox")
+        ).scalar_one()
+
+    response = client.post(
+        INGEST_URL,
+        content=b"{}",
+        headers=INGEST_HEADERS,
+    )
+
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "60"
+    assert calls["sessions"] == sessions_before
+    assert "location" not in response.headers
+
+    with Session(bind=connection) as session:
+        count_after = session.execute(
+            text("SELECT COUNT(*) FROM c4_ingest_inbox")
+        ).scalar_one()
+
+    assert count_before == 2
+    assert count_after == count_before
+
+
+@pytest.mark.parametrize(
+    "ingest_api_client",
+    [IngestRatePolicy(per_device_limit=2, global_limit=3)],
+    indirect=True,
+)
+def test_ingest_api_global_rate_limit(ingest_api_client):
+    client, connection, calls = ingest_api_client
+
+    for _ in range(2):
+        response = client.post(
+            INGEST_URL,
+            content=b"{}",
+            headers=INGEST_HEADERS,
+        )
+
+        assert response.status_code == 202
+
+    second_headers = {
+        **INGEST_HEADERS,
+        "Authorization": "Bearer test-device-2",
+    }
+
+    response = client.post(
+        INGEST_URL,
+        content=b"{}",
+        headers=second_headers,
+    )
+
+    assert response.status_code == 202
+
+    sessions_before = calls["sessions"]
+
+    response = client.post(
+        INGEST_URL,
+        content=b"{}",
+        headers=second_headers,
+    )
+
+    assert response.status_code == 429
+    assert calls["sessions"] == sessions_before
+
+    with Session(bind=connection) as session:
+        count = session.execute(
+            text("SELECT COUNT(*) FROM c4_ingest_inbox")
+        ).scalar_one()
+
+    assert count == 3
+
+
+@pytest.mark.parametrize(
+    "ingest_api_client",
+    [IngestRatePolicy(per_device_limit=2, global_limit=3)],
+    indirect=True,
+)
+def test_ingest_api_auth_failure_does_not_consume_quota(
+    ingest_api_client,
+):
+    client, connection, calls = ingest_api_client
+
+    for _ in range(3):
+        response = client.post(
+            INGEST_URL,
+            content=b"{}",
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": "Bearer invalid",
+            },
+        )
+
+        assert response.status_code == 401
+
+    assert calls["sessions"] == 0
+
+    for _ in range(2):
+        response = client.post(
+            INGEST_URL,
+            content=b"{}",
+            headers=INGEST_HEADERS,
+        )
+
+        assert response.status_code == 202
+
+    with Session(bind=connection) as session:
+        count = session.execute(
+            text("SELECT COUNT(*) FROM c4_ingest_inbox")
+        ).scalar_one()
+
+    assert count == 2
+
+
+# PostgreSQL ingestion capacity protection.
+
+
+@pytest.fixture
+def capacity_transaction(ingest_api_client):
+    from contextlib import contextmanager
+
+    _, connection, _ = ingest_api_client
+
+    schema = connection.execute(
+        text("SELECT current_schema()")
+    ).scalar_one()
+
+    assert schema not in {
+        "public",
+        "c4_research_local",
+    }
+
+    @contextmanager
+    def transaction():
+
+        with Session(bind=connection.engine) as session:
+            with session.begin():
+
+                session.execute(
+                    text("""
+                        SELECT set_config(
+                            'search_path',
+                            quote_ident(:schema)
+                            || ', pg_catalog',
+                            true
+                        )
+                    """),
+                    {"schema": schema},
+                )
+
+                assert session.execute(
+                    text("SELECT current_schema()")
+                ).scalar_one() == schema
+
+                yield session
+
+    return transaction
+
+
+def make_capacity_record(device_id="CAPACITY-DEV-A"):
+    from datetime import UTC, datetime
+    from uuid import uuid4
+
+    from components.c4_trust.inbox import InboxRecord
+
+    now = datetime.now(UTC)
+
+    return InboxRecord(
+        staging_id=f"capacity-{uuid4().hex}",
+        raw_envelope=b"{}",
+        received_at=now,
+        expected_device_id=device_id,
+        expected_zone="Z01",
+        source_origin=SourceOrigin.SIMULATED,
+        created_at=now,
+        max_attempts=1,
+    )
+
+
+def guarded_enqueue(session, guard, record):
+    guard.ensure_available(session, record)
+
+    assert PostgresInboxStore(session).enqueue(record)
+
+
+def test_capacity_guard_binding_limit(capacity_transaction):
+
+    guard = PostgresInboxCapacityGuard(
+        InboxCapacityPolicy(1, 3, 4)
+    )
+
+    with capacity_transaction() as session:
+        guarded_enqueue(
+            session, guard, make_capacity_record()
+        )
+
+    with pytest.raises(InboxCapacityError):
+        with capacity_transaction() as session:
+            guarded_enqueue(
+                session, guard, make_capacity_record()
+            )
+
+    with capacity_transaction() as session:
+        guarded_enqueue(
+            session,
+            guard,
+            make_capacity_record("CAPACITY-DEV-B"),
+        )
+
+        assert session.execute(
+            text("SELECT COUNT(*) FROM c4_ingest_inbox")
+        ).scalar_one() == 2
+
+
+def test_capacity_guard_global_active_limit(
+    capacity_transaction,
+):
+    guard = PostgresInboxCapacityGuard(
+        InboxCapacityPolicy(1, 2, 4)
+    )
+
+    for device in ("DEV-A", "DEV-B"):
+        with capacity_transaction() as session:
+            guarded_enqueue(
+                session,
+                guard,
+                make_capacity_record(device),
+            )
+
+    with pytest.raises(InboxCapacityError):
+        with capacity_transaction() as session:
+            guarded_enqueue(
+                session,
+                guard,
+                make_capacity_record("DEV-C"),
+            )
+
+    with capacity_transaction() as session:
+        assert session.execute(
+            text("SELECT COUNT(*) FROM c4_ingest_inbox")
+        ).scalar_one() == 2
+
+
+def test_capacity_guard_terminal_records_and_storage_limit(
+    capacity_transaction,
+):
+    guard = PostgresInboxCapacityGuard(
+        InboxCapacityPolicy(1, 1, 2)
+    )
+
+    for _ in range(2):
+        record = make_capacity_record()
+
+        with capacity_transaction() as session:
+            guarded_enqueue(session, guard, record)
+
+        with capacity_transaction() as session:
+            store = PostgresInboxStore(session)
+
+            claimed = store.claim_next(
+                "capacity-test-worker",
+                record.received_at,
+                source_origin=SourceOrigin.SIMULATED,
+            )
+
+            assert claimed is not None
+
+            store.requeue(
+                claimed.staging_id,
+                "capacity-test-worker",
+                record.received_at,
+            )
+
+            assert store.get(
+                claimed.staging_id
+            ).status.value == "FAILED"
+
+    with pytest.raises(InboxCapacityError):
+        with capacity_transaction() as session:
+            guarded_enqueue(
+                session, guard, make_capacity_record()
+            )
+
+    with capacity_transaction() as session:
+        assert session.execute(
+            text("SELECT COUNT(*) FROM c4_ingest_inbox")
+        ).scalar_one() == 2
+
+
+def test_capacity_guard_concurrent_transactions(
+    capacity_transaction,
+):
+    guard = PostgresInboxCapacityGuard(
+        InboxCapacityPolicy(1, 1, 2)
+    )
+
+    with capacity_transaction() as first:
+        guarded_enqueue(
+            first, guard, make_capacity_record()
+        )
+
+        with pytest.raises(InboxAdmissionBusy):
+            with capacity_transaction() as second:
+                guarded_enqueue(
+                    second,
+                    guard,
+                    make_capacity_record("DEV-B"),
+                )
+
+    with pytest.raises(InboxCapacityError):
+        with capacity_transaction() as session:
+            guarded_enqueue(
+                session,
+                guard,
+                make_capacity_record("DEV-B"),
+            )
+
+    with capacity_transaction() as session:
+        assert session.execute(
+            text("SELECT COUNT(*) FROM c4_ingest_inbox")
+        ).scalar_one() == 1
+
+
+def test_capacity_guard_rollback_releases_lock(
+    capacity_transaction,
+):
+    guard = PostgresInboxCapacityGuard(
+        InboxCapacityPolicy(1, 1, 1)
+    )
+
+    with pytest.raises(RuntimeError, match="test rollback"):
+        with capacity_transaction() as session:
+            guarded_enqueue(
+                session, guard, make_capacity_record()
+            )
+
+            raise RuntimeError("test rollback")
+
+    with capacity_transaction() as session:
+        assert session.execute(
+            text("SELECT COUNT(*) FROM c4_ingest_inbox")
+        ).scalar_one() == 0
+
+        guarded_enqueue(
+            session, guard, make_capacity_record()
+        )
+
+    with capacity_transaction() as session:
+        assert session.execute(
+            text("SELECT COUNT(*) FROM c4_ingest_inbox")
+        ).scalar_one() == 1
+
+
+# API-level capacity protection.
+
+
+@pytest.mark.parametrize(
+    "ingest_api_client",
+    [InboxCapacityPolicy(1, 2, 3)],
+    indirect=True,
+)
+def test_ingest_api_capacity_binding_limit(ingest_api_client):
+    client, connection, _ = ingest_api_client
+
+    first = client.post(
+        INGEST_URL,
+        content=b"{}",
+        headers=INGEST_HEADERS,
+    )
+
+    assert first.status_code == 202
+
+    blocked = client.post(
+        INGEST_URL,
+        content=b"{}",
+        headers=INGEST_HEADERS,
+    )
+
+    assert blocked.status_code == 503
+    assert blocked.headers["Retry-After"] == "30"
+    assert "location" not in blocked.headers
+
+    with Session(bind=connection) as session:
+        assert session.execute(
+            text("SELECT COUNT(*) FROM c4_ingest_inbox")
+        ).scalar_one() == 1
+
+
+@pytest.mark.parametrize(
+    "ingest_api_client",
+    [InboxCapacityPolicy(2, 2, 4)],
+    indirect=True,
+)
+def test_ingest_api_capacity_global_limit(ingest_api_client):
+    client, connection, _ = ingest_api_client
+
+    second_headers = {
+        **INGEST_HEADERS,
+        "Authorization": "Bearer test-device-2",
+    }
+
+    for headers in (INGEST_HEADERS, second_headers):
+        response = client.post(
+            INGEST_URL,
+            content=b"{}",
+            headers=headers,
+        )
+
+        assert response.status_code == 202
+
+    blocked = client.post(
+        INGEST_URL,
+        content=b"{}",
+        headers=second_headers,
+    )
+
+    assert blocked.status_code == 503
+
+    with Session(bind=connection) as session:
+        assert session.execute(
+            text("SELECT COUNT(*) FROM c4_ingest_inbox")
+        ).scalar_one() == 2
+
+
+@pytest.mark.parametrize(
+    "ingest_api_client",
+    [InboxCapacityPolicy(1, 2, 3)],
+    indirect=True,
+)
+def test_ingest_api_capacity_busy(
+    ingest_api_client,
+    capacity_transaction,
+):
+    client, connection, _ = ingest_api_client
+
+    guard = PostgresInboxCapacityGuard(
+        InboxCapacityPolicy(1, 2, 3)
+    )
+
+    with capacity_transaction() as session:
+        guard.ensure_available(
+            session,
+            make_capacity_record(),
+        )
+
+        blocked = client.post(
+            INGEST_URL,
+            content=b"{}",
+            headers=INGEST_HEADERS,
+        )
+
+        assert blocked.status_code == 503
+        assert blocked.headers["Retry-After"] == "1"
+
+    with Session(bind=connection) as session:
+        assert session.execute(
+            text("SELECT COUNT(*) FROM c4_ingest_inbox")
+        ).scalar_one() == 0
+
+    response = client.post(
+        INGEST_URL,
+        content=b"{}",
+        headers=INGEST_HEADERS,
+    )
+
+    assert response.status_code == 202
+
+
+@pytest.mark.parametrize(
+    "ingest_api_client",
+    [InboxCapacityPolicy(1, 1, 1)],
+    indirect=True,
+)
+def test_ingest_api_capacity_storage_limit(
+    ingest_api_client,
+    capacity_transaction,
+):
+    client, connection, _ = ingest_api_client
+
+    guard = PostgresInboxCapacityGuard(
+        InboxCapacityPolicy(1, 1, 1)
+    )
+
+    record = make_capacity_record()
+
+    with capacity_transaction() as session:
+        guarded_enqueue(session, guard, record)
+
+    with capacity_transaction() as session:
+        store = PostgresInboxStore(session)
+
+        claimed = store.claim_next(
+            "capacity-test-worker",
+            record.received_at,
+            source_origin=SourceOrigin.SIMULATED,
+        )
+
+        assert claimed is not None
+
+        store.requeue(
+            claimed.staging_id,
+            "capacity-test-worker",
+            record.received_at,
+        )
+
+        assert store.get(
+            claimed.staging_id
+        ).status.value == "FAILED"
+
+    blocked = client.post(
+        INGEST_URL,
+        content=b"{}",
+        headers=INGEST_HEADERS,
+    )
+
+    assert blocked.status_code == 503
+
+    with Session(bind=connection) as session:
+        assert session.execute(
+            text("SELECT COUNT(*) FROM c4_ingest_inbox")
+        ).scalar_one() == 1
+
+
+# Read-only inbox retention validation.
+
+
+def make_retention_test_record(
+    transaction,
+    *,
+    status,
+    timestamp,
+    source_origin=SourceOrigin.SIMULATED,
+):
+    from datetime import timedelta
+
+    from components.c4_trust.inbox import InboxStatus
+
+    record = make_capacity_record()
+
+    record.source_origin = source_origin
+    record.received_at = timestamp - timedelta(seconds=10)
+    record.created_at = record.received_at
+
+    with transaction() as session:
+        store = PostgresInboxStore(session)
+
+        assert store.enqueue(record)
+
+        if status == "PENDING":
+            return record.staging_id
+
+        claimed = store.claim_next(
+            "retention-test-worker",
+            timestamp,
+            source_origin=source_origin,
+        )
+
+        assert claimed is not None
+        assert claimed.staging_id == record.staging_id
+
+        if status == "PROCESSING":
+            return record.staging_id
+
+        if status == "FAILED":
+            store.requeue(
+                record.staging_id,
+                "retention-test-worker",
+                timestamp,
+            )
+        else:
+            outcomes = {
+                "ACCEPTED": "ACCEPT",
+                "QUARANTINED": "QUARANTINE",
+                "REJECTED": "REJECT",
+            }
+
+            store.complete(
+                record.staging_id,
+                "retention-test-worker",
+                status=InboxStatus(status),
+                now=timestamp,
+                packet_id=f"packet-{record.staging_id}",
+                device_id=record.expected_device_id,
+                zone_id=record.expected_zone,
+                assessment_id=f"assessment-{record.staging_id}",
+                routing_outcome=outcomes[status],
+            )
+
+    return record.staging_id
+
+
+def test_inbox_retention_protects_records(capacity_transaction):
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime(2026, 12, 21, tzinfo=UTC)
+    old = now - timedelta(days=31)
+    recent = now - timedelta(days=5)
+
+    expected = {
+        make_retention_test_record(
+            capacity_transaction,
+            status=status,
+            timestamp=old,
+        )
+        for status in ("REJECTED", "QUARANTINED", "FAILED")
+    }
+
+    make_retention_test_record(
+        capacity_transaction,
+        status="ACCEPTED",
+        timestamp=old,
+    )
+
+    make_retention_test_record(
+        capacity_transaction,
+        status="REJECTED",
+        timestamp=recent,
+    )
+
+    make_retention_test_record(
+        capacity_transaction,
+        status="REJECTED",
+        timestamp=old,
+        source_origin=SourceOrigin.PHYSICAL_DEMO,
+    )
+
+    make_retention_test_record(
+        capacity_transaction,
+        status="PROCESSING",
+        timestamp=old,
+    )
+
+    make_retention_test_record(
+        capacity_transaction,
+        status="PENDING",
+        timestamp=old,
+    )
+
+    with capacity_transaction() as session:
+        before = session.execute(
+            text("SELECT COUNT(*) FROM c4_ingest_inbox")
+        ).scalar_one()
+
+        report = PostgresInboxRetentionPlanner().plan(
+            session,
+            source_origin=SourceOrigin.SIMULATED,
+            as_of=now,
+        )
+
+        actual = {
+            row["staging_id"]
+            for row in report["review_candidates"]
+        }
+
+        assert actual == expected
+        assert report["review_candidate_count"] == 3
+        assert report["accepted_retained"] == 1
+        assert report["active_retained"] == 2
+        assert report["total_records"] == 7
+
+        assert report["review_only"]
+        assert not report["deletion_performed"]
+
+        after = session.execute(
+            text("SELECT COUNT(*) FROM c4_ingest_inbox")
+        ).scalar_one()
+
+        assert before == after == 8
+
+
+def test_inbox_retention_candidate_limit(capacity_transaction):
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime(2026, 12, 21, tzinfo=UTC)
+
+    for days in (31, 32, 33):
+        make_retention_test_record(
+            capacity_transaction,
+            status="REJECTED",
+            timestamp=now - timedelta(days=days),
+        )
+
+    planner = PostgresInboxRetentionPlanner(
+        InboxRetentionPolicy(
+            minimum_age_days=30,
+            max_candidates=2,
+        )
+    )
+
+    with capacity_transaction() as session:
+        report = planner.plan(
+            session,
+            source_origin=SourceOrigin.SIMULATED,
+            as_of=now,
+        )
+
+        assert report["review_candidate_count"] == 3
+        assert len(report["review_candidates"]) == 2
+        assert report["review_candidate_bytes"] == 6
+
+        assert session.execute(
+            text("SELECT COUNT(*) FROM c4_ingest_inbox")
+        ).scalar_one() == 3
+
+
+def test_inbox_retention_age_boundary(capacity_transaction):
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime(2026, 12, 21, tzinfo=UTC)
+
+    boundary = make_retention_test_record(
+        capacity_transaction,
+        status="FAILED",
+        timestamp=now - timedelta(days=30),
+    )
+
+    make_retention_test_record(
+        capacity_transaction,
+        status="FAILED",
+        timestamp=now - timedelta(days=29),
+    )
+
+    with capacity_transaction() as session:
+        report = PostgresInboxRetentionPlanner().plan(
+            session,
+            source_origin=SourceOrigin.SIMULATED,
+            as_of=now,
+        )
+
+        assert report["review_candidate_count"] == 1
+        assert (
+            report["review_candidates"][0]["staging_id"]
+            == boundary
+        )
+
+
+def test_inbox_retention_empty_database(capacity_transaction):
+    from datetime import UTC, datetime
+
+    with capacity_transaction() as session:
+        report = PostgresInboxRetentionPlanner().plan(
+            session,
+            source_origin=SourceOrigin.SIMULATED,
+            as_of=datetime.now(UTC),
+        )
+
+        assert report["total_records"] == 0
+        assert report["total_raw_bytes"] == 0
+        assert report["review_candidate_count"] == 0
+        assert report["review_candidates"] == []
+
+
+def test_inbox_retention_rejects_physical_scope(
+    capacity_transaction,
+):
+    from datetime import UTC, datetime
+
+    with capacity_transaction() as session:
+        with pytest.raises(ValueError):
+            PostgresInboxRetentionPlanner().plan(
+                session,
+                source_origin=SourceOrigin.PHYSICAL_DEMO,
+                as_of=datetime.now(UTC),
+            )
+
+
+
+# PostgreSQL ingestion monitoring snapshot validation.
+
+
+def make_test_ingestion_snapshot(session, as_of):
+    from components.c4_trust.ingest_admission import (
+        IngestRatePolicy,
+        SlidingWindowIngestLimiter,
+    )
+    from components.c4_trust.postgres_inbox_retention import (
+        InboxRetentionPolicy,
+        PostgresInboxRetentionPlanner,
+    )
+    from components.c4_trust.postgres_ingest_capacity import (
+        InboxCapacityPolicy,
+        PostgresInboxCapacityGuard,
+    )
+    from components.c4_trust.research_ingestion_monitoring import (
+        build_research_ingestion_snapshot,
+    )
+
+    return build_research_ingestion_snapshot(
+        session,
+        rate_limiter=SlidingWindowIngestLimiter(
+            IngestRatePolicy(
+                window_seconds=30,
+                per_device_limit=8,
+                global_limit=30,
+            )
+        ),
+        capacity_guard=PostgresInboxCapacityGuard(
+            InboxCapacityPolicy(
+                max_active_per_binding=4,
+                max_active_total=12,
+                max_stored_total=40,
+            )
+        ),
+        retention_planner=PostgresInboxRetentionPlanner(
+            InboxRetentionPolicy(
+                minimum_age_days=7,
+                max_candidates=10,
+            )
+        ),
+        as_of=as_of,
+    )
+
+
+def test_ingestion_snapshot_empty_inbox(
+    capacity_transaction,
+):
+    from datetime import UTC, datetime
+
+    from components.c4_trust.packet_envelope import (
+        MAX_ENVELOPE_BYTES,
+    )
+
+    now = datetime.now(UTC)
+
+    with capacity_transaction() as session:
+        result = make_test_ingestion_snapshot(
+            session, now
+        )
+
+    assert result["scope"] == "GLOBAL_INBOX_CURRENT"
+
+    assert result["snapshot_at"] == now.isoformat()
+
+    assert result["authentication_mode"] == (
+        "RESEARCH_BEARER_TOKEN"
+    )
+
+    assert result["max_envelope_bytes"] == MAX_ENVELOPE_BYTES
+
+    assert result["rate_limit"] == {
+        "window_seconds": 30,
+        "per_binding_limit": 8,
+        "global_limit": 30,
+        "scope": "PROCESS_LOCAL",
+    }
+
+    assert result["capacity"] == {
+        "stored_records": 0,
+        "active_records": 0,
+        "raw_bytes": 0,
+        "max_stored_total": 40,
+        "max_active_total": 12,
+        "max_active_per_binding": 4,
+    }
+
+    assert result["retention"]["minimum_age_days"] == 7
+
+    assert result["retention"]["review_candidate_count"] == 0
+
+    assert result["retention"]["review_candidate_bytes"] == 0
+
+    assert result["blocked_before_staging_count"] is None
+
+    assert result["production_approved"] is False
+
+
+def test_ingestion_snapshot_mixed_records(
+    capacity_transaction,
+):
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime.now(UTC)
+
+    old = now - timedelta(days=10)
+
+    recent = now - timedelta(days=1)
+
+    records = [
+        ("REJECTED", old, SourceOrigin.SIMULATED),
+        ("QUARANTINED", old, SourceOrigin.SIMULATED),
+        ("ACCEPTED", old, SourceOrigin.SIMULATED),
+        ("REJECTED", recent, SourceOrigin.SIMULATED),
+        ("REJECTED", old, SourceOrigin.PHYSICAL_DEMO),
+        ("PROCESSING", recent, SourceOrigin.SIMULATED),
+        ("PENDING", recent, SourceOrigin.SIMULATED),
+    ]
+
+    for status, timestamp, origin in records:
+        make_retention_test_record(
+            capacity_transaction,
+            status=status,
+            timestamp=timestamp,
+            source_origin=origin,
+        )
+
+    with capacity_transaction() as session:
+        result = make_test_ingestion_snapshot(
+            session, now
+        )
+
+    assert result["capacity"]["stored_records"] == 7
+
+    assert result["capacity"]["active_records"] == 2
+
+    assert result["capacity"]["raw_bytes"] == 14
+
+    retention = result["retention"]
+
+    assert retention["source_origin"] == "SIMULATED"
+
+    assert retention["review_candidate_count"] == 2
+
+    assert retention["review_candidate_bytes"] == 4
+
+    assert retention["review_only"] is True
+
+    assert retention["deletion_enabled"] is False
+
+
+def test_ingestion_snapshot_read_only(
+    capacity_transaction,
+):
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime.now(UTC)
+
+    make_retention_test_record(
+        capacity_transaction,
+        status="REJECTED",
+        timestamp=now - timedelta(days=10),
+    )
+
+    query = text("""
+        SELECT
+            staging_id,
+            status,
+            source_origin,
+            raw_envelope,
+            processed_at
+        FROM c4_ingest_inbox
+        ORDER BY staging_id
+    """)
+
+    with capacity_transaction() as session:
+        before = session.execute(query).all()
+
+    with capacity_transaction() as session:
+        session.execute(
+            text("SET LOCAL transaction_read_only = on")
+        )
+
+        assert session.execute(
+            text("SHOW transaction_read_only")
+        ).scalar_one() == "on"
+
+        result = make_test_ingestion_snapshot(
+            session, now
+        )
+
+        assert result["retention"]["review_candidate_count"] == 1
+        assert result["retention"]["deletion_enabled"] is False
+
+        repeated = make_test_ingestion_snapshot(
+            session, now
+        )
+
+        assert repeated == result
+
+    with capacity_transaction() as session:
+        after = session.execute(query).all()
+
+    assert len(before) == 1
+    assert before == after
+
+
+
+
+# C4 monitoring activity timeline validation.
+
+
+@pytest.mark.parametrize(
+    "hours, expected_seconds, expected_count",
+    [
+        (24, 3600, 24),
+        (168, 21600, 28),
+        (720, 86400, 30),
+        (2160, 259200, 30),
+        (1.5, 3600, 2),
+        (2400, 288000, 30),
+    ],
+)
+def test_monitoring_timeline_bucket_sizes(
+    monitoring_world,
+    hours,
+    expected_seconds,
+    expected_count,
+):
+    from datetime import UTC, datetime
+
+    world = monitoring_world
+
+    start = world[3].astimezone(UTC)
+
+    end = start + timedelta(hours=hours)
+
+    report = monitoring_summary(
+        world,
+        start=start,
+        end=end,
+    )
+
+    timeline = report["activity_timeline"]
+
+    assert timeline["bucket_seconds"] == expected_seconds
+
+    buckets = timeline["buckets"]
+
+    assert len(buckets) == expected_count
+
+    for index, bucket in enumerate(buckets):
+        expected_start = start + timedelta(
+            seconds=index * expected_seconds
+        )
+
+        expected_end = min(
+            expected_start + timedelta(
+                seconds=expected_seconds
+            ),
+            end,
+        )
+
+        assert datetime.fromisoformat(
+            bucket["bucket_start"]
+        ) == expected_start
+
+        assert datetime.fromisoformat(
+            bucket["bucket_end"]
+        ) == expected_end
+
+        for field in (
+            "total_events",
+            "accepted_events",
+            "quarantined_events",
+            "rejected_events",
+            "other_events",
+        ):
+            assert bucket[field] == 0
+
+
+def seed_monitoring_timeline_assessment(world):
+    processor, _ = make_processor(world)
+
+    stage(world, make_raw(world))
+
+    worker(world, processor).process_next(
+        now=world[3]
+    )
+
+    connection = world[0]
+
+    with connection.begin():
+        count = connection.execute(
+            text("""
+                SELECT COUNT(*)
+                FROM pg_temp.component_evidence_events
+                WHERE component = 'C4'
+                  AND event_type = 'ASSESSMENT'
+            """)
+        ).scalar_one()
+
+    assert count == 1
+
+
+def test_monitoring_timeline_boundaries(
+    monitoring_world,
+):
+    from datetime import UTC
+
+    world = monitoring_world
+
+    seed_monitoring_timeline_assessment(world)
+
+    connection = world[0]
+
+    start = world[3].astimezone(UTC).replace(
+        minute=0,
+        second=0,
+        microsecond=0,
+    )
+
+    middle = start + timedelta(hours=1)
+
+    end = start + timedelta(hours=2)
+
+    cases = [
+        (start - timedelta(microseconds=1), None),
+        (start, 0),
+        (middle - timedelta(microseconds=1), 0),
+        (middle, 1),
+        (end - timedelta(microseconds=1), 1),
+        (end, None),
+    ]
+
+    for event_time, expected_index in cases:
+
+        with connection.begin():
+            updated = connection.execute(
+                text("""
+                    UPDATE pg_temp.component_evidence_events
+                    SET occurred_at = :event_time
+                    WHERE component = 'C4'
+                      AND event_type = 'ASSESSMENT'
+                """),
+                {"event_time": event_time},
+            )
+
+            assert updated.rowcount == 1
+
+        report = monitoring_summary(
+            world,
+            start=start,
+            end=end,
+        )
+
+        buckets = report["activity_timeline"]["buckets"]
+
+        expected = [
+            1 if expected_index == index else 0
+            for index in range(2)
+        ]
+
+        assert [
+            bucket["total_events"]
+            for bucket in buckets
+        ] == expected
+
+        assert report["security"]["total_events"] == (
+            sum(expected)
+        )
+
+
+def test_monitoring_timeline_unknown_outcome(
+    monitoring_world,
+):
+    world = monitoring_world
+
+    seed_monitoring_timeline_assessment(world)
+
+    connection = world[0]
+
+    with connection.begin():
+        updated = connection.execute(
+            text("""
+                UPDATE pg_temp.component_evidence_events
+                SET payload = (
+                    CAST(payload AS JSONB)
+                    - 'routing_outcome'
+                )
+                WHERE component = 'C4'
+                  AND event_type = 'ASSESSMENT'
+            """)
+        )
+
+        assert updated.rowcount == 1
+
+    report = monitoring_summary(world)
+
+    buckets = report["activity_timeline"]["buckets"]
+
+    assert report["security"]["total_events"] == 1
+
+    assert sum(
+        bucket["other_events"]
+        for bucket in buckets
+    ) == 1
+
+    for field in (
+        "accepted_events",
+        "quarantined_events",
+        "rejected_events",
+    ):
+        assert sum(
+            bucket[field]
+            for bucket in buckets
+        ) == 0
+
+
+def test_monitoring_timeline_respects_filters(
+    monitoring_world,
+):
+    world = monitoring_world
+
+    seed_monitoring_timeline_assessment(world)
+
+    connection = world[0]
+
+    with connection.begin():
+        actual_zone = connection.execute(
+            text("""
+                SELECT zone_id
+                FROM pg_temp.component_evidence_events
+                WHERE component = 'C4'
+                  AND event_type = 'ASSESSMENT'
+            """)
+        ).scalar_one()
+
+    assert actual_zone
+
+    matching = monitoring_summary(
+        world,
+        zone=actual_zone,
+    )
+
+    assert sum(
+        bucket["total_events"]
+        for bucket in matching["activity_timeline"]["buckets"]
+    ) == 1
+
+    filtered_reports = [
+        monitoring_summary(
+            world,
+            zone="OTHER-ZONE",
+        ),
+        monitoring_summary(
+            world,
+            origin=SourceOrigin.PHYSICAL_DEMO,
+        ),
+        monitoring_summary(
+            world,
+            start=world[3] + timedelta(hours=2),
+            end=world[3] + timedelta(hours=3),
+        ),
+    ]
+
+    for report in filtered_reports:
+        assert report["security"]["total_events"] == 0
+
+        assert all(
+            bucket["total_events"] == 0
+            for bucket in report["activity_timeline"]["buckets"]
+        )
+
+
+
+
+# Behavioral ML monitoring integration tests.
+
+
+def assert_ml_monitoring_totals(ml):
+    assert ml["total_events"] == sum(
+        ml[key]
+        for key in (
+            "scored_events",
+            "duplicate_events",
+            "mandatory_failure_events",
+            "model_unavailable_events",
+            "unscored_events",
+        )
+    )
+
+    assert ml["scored_events"] == (
+        ml["threshold_known_events"]
+        + ml["threshold_unknown_events"]
+    )
+
+    assert ml["threshold_known_events"] == (
+        ml["below_threshold_events"]
+        + ml["at_or_above_threshold_events"]
+    )
+
+    assert ml["scored_events"] == sum(
+        bucket["event_count"]
+        for bucket in ml["score_distribution"]
+    )
+
+
+def seed_ml_monitoring_assessment(world, probability=0.2):
+    processor, _ = make_processor(
+        world,
+        probability=probability,
+    )
+
+    stage(world, make_raw(world))
+
+    worker(world, processor).process_next(
+        now=world[3]
+    )
+
+
+def test_monitoring_ml_empty(monitoring_world):
+    report = monitoring_summary(monitoring_world)
+
+    ml = report["behavioral_ml"]
+
+    assert ml["total_events"] == 0
+    assert ml["scored_events"] == 0
+    assert len(ml["score_distribution"]) == 10
+
+    assert ml["model_groups"] == []
+    assert ml["model_group_count"] == 0
+    assert ml["model_groups_truncated"] is False
+
+    assert_ml_monitoring_totals(ml)
+
+
+@pytest.mark.parametrize(
+    "probability, expected_bucket",
+    [
+        (0.0, 0),
+        (0.1, 1),
+        (0.5, 5),
+        (1.0, 9),
+    ],
+)
+def test_monitoring_ml_score_buckets(
+    monitoring_world,
+    probability,
+    expected_bucket,
+):
+    world = monitoring_world
+
+    seed_ml_monitoring_assessment(
+        world,
+        probability=probability,
+    )
+
+    connection = world[0]
+
+    with connection.begin():
+        decision = connection.execute(
+            text("""
+                SELECT
+                    score,
+                    threshold,
+                    model_version
+                FROM pg_temp.c4_behavioral_decisions
+            """)
+        ).mappings().one()
+
+    ml = monitoring_summary(world)["behavioral_ml"]
+
+    assert ml["total_events"] == 1
+    assert ml["scored_events"] == 1
+    assert ml["threshold_known_events"] == 1
+    assert ml["threshold_unknown_events"] == 0
+
+    assert [
+        bucket["event_count"]
+        for bucket in ml["score_distribution"]
+    ] == [
+        int(index == expected_bucket)
+        for index in range(10)
+    ]
+
+    assert ml["at_or_above_threshold_events"] == int(
+        decision["score"] >= decision["threshold"]
+    )
+
+    assert ml["below_threshold_events"] == int(
+        decision["score"] < decision["threshold"]
+    )
+
+    assert ml["model_group_count"] == 1
+
+    group = ml["model_groups"][0]
+
+    assert group["model_version"] == (
+        decision["model_version"]
+    )
+
+    assert group["threshold"] == decision["threshold"]
+
+    assert_ml_monitoring_totals(ml)
+
+
+def test_monitoring_ml_threshold_equality(
+    monitoring_world,
+):
+    world = monitoring_world
+
+    seed_ml_monitoring_assessment(
+        world,
+        probability=0.5,
+    )
+
+    connection = world[0]
+
+    # Simulate a historical threshold in the test table only.
+    with connection.begin():
+        updated = connection.execute(
+            text("""
+                UPDATE pg_temp.c4_behavioral_decisions
+                SET threshold = score
+            """)
+        )
+
+        assert updated.rowcount == 1
+
+    ml = monitoring_summary(world)["behavioral_ml"]
+
+    assert ml["threshold_known_events"] == 1
+
+    assert ml["at_or_above_threshold_events"] == 1
+
+    assert ml["below_threshold_events"] == 0
+
+    assert ml["model_groups"][0]["threshold"] == 0.5
+
+    assert_ml_monitoring_totals(ml)
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"payload_sha256": "0" * 64},
+        {"model_version": "different-test-model"},
+        {"behavioural_score": 0.75},
+    ],
+)
+def test_monitoring_ml_unknown_threshold(
+    monitoring_world,
+    patch,
+):
+    world = monitoring_world
+
+    seed_ml_monitoring_assessment(world)
+
+    connection = world[0]
+
+    with connection.begin():
+        updated = connection.execute(
+            text("""
+                UPDATE pg_temp.component_evidence_events
+                SET payload = (
+                    CAST(payload AS JSONB)
+                    || CAST(:patch AS JSONB)
+                )
+                WHERE component = 'C4'
+                  AND event_type = 'ASSESSMENT'
+            """),
+            {"patch": json.dumps(patch)},
+        )
+
+        assert updated.rowcount == 1
+
+    ml = monitoring_summary(world)["behavioral_ml"]
+
+    assert ml["scored_events"] == 1
+
+    assert ml["threshold_known_events"] == 0
+
+    assert ml["threshold_unknown_events"] == 1
+
+    assert ml["below_threshold_events"] == 0
+
+    assert ml["at_or_above_threshold_events"] == 0
+
+    assert ml["model_groups"][0]["threshold"] is None
+
+    assert_ml_monitoring_totals(ml)
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"behavioural_score": None},
+        {"behavioural_score": "0.2"},
+        {"behavioural_score": 1.01},
+        {"is_idempotent_duplicate": None},
+    ],
+)
+def test_monitoring_ml_unscored_evidence(
+    monitoring_world,
+    patch,
+):
+    world = monitoring_world
+
+    seed_ml_monitoring_assessment(world)
+
+    connection = world[0]
+
+    with connection.begin():
+        updated = connection.execute(
+            text("""
+                UPDATE pg_temp.component_evidence_events
+                SET payload = (
+                    CAST(payload AS JSONB)
+                    || CAST(:patch AS JSONB)
+                )
+                WHERE component = 'C4'
+                  AND event_type = 'ASSESSMENT'
+            """),
+            {"patch": json.dumps(patch)},
+        )
+
+        assert updated.rowcount == 1
+
+    ml = monitoring_summary(world)["behavioral_ml"]
+
+    assert ml["total_events"] == 1
+    assert ml["unscored_events"] == 1
+    assert ml["scored_events"] == 0
+    assert ml["threshold_known_events"] == 0
+
+    assert_ml_monitoring_totals(ml)
+
+
+def test_monitoring_ml_exclusions(
+    monitoring_world,
+):
+    world = monitoring_world
+
+    processor, _ = make_processor(
+        world,
+        probability=0.2,
+    )
+
+    raw = make_raw(world)
+
+    stage(world, raw, "ML-NORMAL")
+
+    worker(world, processor).process_next(
+        now=world[3]
+    )
+
+    stage(world, raw, "ML-DUPLICATE")
+
+    worker(world, processor).process_next(
+        now=world[3]
+    )
+
+    modified = json.loads(raw)
+
+    modified["signed_fields"]["sequence_no"] += 10
+
+    stage(
+        world,
+        json.dumps(modified).encode(),
+        "ML-TAMPERED",
+    )
+
+    worker(world, processor).process_next(
+        now=world[3]
+    )
+
+    unavailable, _ = make_processor(
+        world,
+        probability=None,
+    )
+
+    second_packet = json.dumps(
+        world[2].sign_telemetry(
+            packet_id="ML-UNAVAILABLE-PACKET",
+            sequence_no=2,
+            observed_at=world[3] - timedelta(seconds=1),
+        ).envelope
+    ).encode()
+
+    stage(
+        world,
+        second_packet,
+        "ML-UNAVAILABLE",
+    )
+
+    worker(world, unavailable).process_next(
+        now=world[3]
+    )
+
+    report = monitoring_summary(world)
+
+    ml = report["behavioral_ml"]
+
+    assert ml["total_events"] == 4
+    assert ml["scored_events"] == 1
+    assert ml["duplicate_events"] == 1
+    assert ml["mandatory_failure_events"] == 1
+    assert ml["model_unavailable_events"] == 1
+    assert ml["unscored_events"] == 0
+
+    assert ml["total_events"] == (
+        report["security"]["total_events"]
+    )
+
+    assert_ml_monitoring_totals(ml)
+
+
+def test_monitoring_ml_respects_filters(
+    monitoring_world,
+):
+    world = monitoring_world
+
+    seed_ml_monitoring_assessment(world)
+
+    filtered = [
+        monitoring_summary(
+            world,
+            zone="OTHER-ZONE",
+        ),
+        monitoring_summary(
+            world,
+            origin=SourceOrigin.PHYSICAL_DEMO,
+        ),
+        monitoring_summary(
+            world,
+            start=world[3] + timedelta(hours=2),
+            end=world[3] + timedelta(hours=3),
+        ),
+    ]
+
+    for report in filtered:
+        ml = report["behavioral_ml"]
+
+        assert ml["total_events"] == 0
+        assert ml["scored_events"] == 0
+        assert ml["model_groups"] == []
+
+        assert_ml_monitoring_totals(ml)
+
+
+
+
+# Mandatory security check monitoring tests.
+
+
+def assert_security_check_totals(report):
+    checks = report["security_checks"]["checks"]
+
+    assert [
+        item["name"] for item in checks
+    ] == [
+        "IDENTITY",
+        "AUTHENTICATION",
+        "INTEGRITY",
+        "FRESHNESS",
+        "REPLAY",
+    ]
+
+    total = report["security"]["total_events"]
+
+    for item in checks:
+        assert item["total_events"] == total
+
+        assert item["recorded_events"] == (
+            item["passed_events"]
+            + item["failed_events"]
+            + item["skipped_events"]
+            + item["invalid_events"]
+        )
+
+        assert total == (
+            item["recorded_events"]
+            + item["not_recorded_events"]
+        )
+
+        evaluated = (
+            item["passed_events"]
+            + item["failed_events"]
+        )
+
+        assert item["evaluated_events"] == evaluated
+
+        expected = (
+            round(
+                100.0 * item["passed_events"] / evaluated,
+                2,
+            )
+            if evaluated
+            else None
+        )
+
+        assert item["evaluated_pass_percentage"] == expected
+
+    return {
+        item["name"]: item
+        for item in checks
+    }
+
+
+def set_monitoring_checks(world, checks):
+    connection = world[0]
+
+    with connection.begin():
+        updated = connection.execute(
+            text("""
+                UPDATE pg_temp.component_evidence_events
+
+                SET payload = (
+                    CAST(payload AS JSONB)
+                    || CAST(:patch AS JSONB)
+                )
+
+                WHERE component = 'C4'
+                  AND event_type = 'ASSESSMENT'
+            """),
+            {
+                "patch": json.dumps({
+                    "security_checks": checks
+                })
+            },
+        )
+
+        assert updated.rowcount == 1
+
+
+def test_monitoring_checks_empty(monitoring_world):
+    report = monitoring_summary(monitoring_world)
+
+    checks = assert_security_check_totals(report)
+
+    for item in checks.values():
+        assert item["total_events"] == 0
+        assert item["evaluated_pass_percentage"] is None
+
+
+def test_monitoring_checks_all_pass(monitoring_world):
+    world = monitoring_world
+
+    seed_ml_monitoring_assessment(world)
+
+    report = monitoring_summary(world)
+
+    checks = assert_security_check_totals(report)
+
+    for item in checks.values():
+        assert item["passed_events"] == 1
+        assert item["failed_events"] == 0
+        assert item["evaluated_pass_percentage"] == 100.0
+
+
+def test_monitoring_checks_real_security_failure(
+    monitoring_world,
+):
+    world = monitoring_world
+
+    processor, _ = make_processor(world)
+
+    modified = json.loads(make_raw(world))
+
+    modified["signed_fields"]["sequence_no"] += 10
+
+    stage(
+        world,
+        json.dumps(modified).encode(),
+        "CHECK-FAILURE",
+    )
+
+    worker(world, processor).process_next(
+        now=world[3]
+    )
+
+    report = monitoring_summary(world)
+
+    checks = assert_security_check_totals(report)
+
+    assert report["security"]["rejected_events"] == 1
+
+    assert sum(
+        item["failed_events"]
+        for item in checks.values()
+    ) >= 1
+
+
+def test_monitoring_checks_mixed_statuses(
+    monitoring_world,
+):
+    world = monitoring_world
+
+    seed_ml_monitoring_assessment(world)
+
+    set_monitoring_checks(
+        world,
+        [
+            {
+                "name": "IDENTITY",
+                "status": "PASS",
+            },
+            {
+                "name": "AUTHENTICATION",
+                "status": "FAIL",
+            },
+            {
+                "name": "INTEGRITY",
+                "status": "SKIPPED",
+            },
+            {
+                "name": "FRESHNESS",
+                "status": "UNRECOGNIZED",
+            },
+            {
+                "name": "UNKNOWN_CHECK",
+                "status": "PASS",
+            },
+        ],
+    )
+
+    checks = assert_security_check_totals(
+        monitoring_summary(world)
+    )
+
+    assert checks["IDENTITY"]["passed_events"] == 1
+
+    assert checks["AUTHENTICATION"]["failed_events"] == 1
+
+    assert checks["INTEGRITY"]["skipped_events"] == 1
+
+    assert checks["FRESHNESS"]["invalid_events"] == 1
+
+    assert checks["REPLAY"]["not_recorded_events"] == 1
+
+    assert checks["INTEGRITY"][
+        "evaluated_pass_percentage"
+    ] is None
+
+
+@pytest.mark.parametrize(
+    "second_status",
+    ["PASS", "FAIL"],
+)
+def test_monitoring_checks_duplicate_entry(
+    monitoring_world,
+    second_status,
+):
+    world = monitoring_world
+
+    seed_ml_monitoring_assessment(world)
+
+    set_monitoring_checks(
+        world,
+        [
+            {
+                "name": "IDENTITY",
+                "status": "PASS",
+            },
+            {
+                "name": "IDENTITY",
+                "status": second_status,
+            },
+        ],
+    )
+
+    checks = assert_security_check_totals(
+        monitoring_summary(world)
+    )
+
+    identity = checks["IDENTITY"]
+
+    assert identity["recorded_events"] == 1
+
+    assert identity["invalid_events"] == 1
+
+    assert identity["passed_events"] == 0
+
+    assert identity["failed_events"] == 0
+
+    assert identity["evaluated_events"] == 0
+
+
+@pytest.mark.parametrize(
+    "value",
+    [None, {}, "invalid", []],
+)
+def test_monitoring_checks_missing_array(
+    monitoring_world,
+    value,
+):
+    world = monitoring_world
+
+    seed_ml_monitoring_assessment(world)
+
+    set_monitoring_checks(world, value)
+
+    checks = assert_security_check_totals(
+        monitoring_summary(world)
+    )
+
+    for item in checks.values():
+        assert item["not_recorded_events"] == 1
+        assert item["recorded_events"] == 0
+        assert item["passed_events"] == 0
+        assert item["evaluated_pass_percentage"] is None
+
+
+def test_monitoring_checks_evaluated_percentage(
+    monitoring_world,
+):
+    world = monitoring_world
+
+    processor, _ = make_processor(world)
+
+    raw = make_raw(world)
+
+    stage(world, raw, "CHECK-PERCENT-1")
+
+    worker(world, processor).process_next(
+        now=world[3]
+    )
+
+    stage(world, raw, "CHECK-PERCENT-2")
+
+    worker(world, processor).process_next(
+        now=world[3]
+    )
+
+    modified = json.loads(raw)
+
+    modified["signed_fields"]["sequence_no"] += 10
+
+    stage(
+        world,
+        json.dumps(modified).encode(),
+        "CHECK-PERCENT-3",
+    )
+
+    worker(world, processor).process_next(
+        now=world[3]
+    )
+
+    connection = world[0]
+
+    with connection.begin():
+
+        event_ids = connection.execute(
+            text("""
+                SELECT event_id
+                FROM pg_temp.component_evidence_events
+                WHERE component = 'C4'
+                  AND event_type = 'ASSESSMENT'
+                ORDER BY event_id
+            """)
+        ).scalars().all()
+
+        assert len(event_ids) == 3
+
+        for event_id, status in zip(
+            event_ids,
+            ["PASS", "FAIL", "SKIPPED"],
+            strict=True,
+        ):
+            updated = connection.execute(
+                text("""
+                    UPDATE pg_temp.component_evidence_events
+
+                    SET payload = (
+                        CAST(payload AS JSONB)
+                        || CAST(:patch AS JSONB)
+                    )
+
+                    WHERE event_id = :event_id
+                """),
+                {
+                    "event_id": event_id,
+                    "patch": json.dumps({
+                        "security_checks": [
+                            {
+                                "name": "IDENTITY",
+                                "status": status,
+                            }
+                        ]
+                    }),
+                },
+            )
+
+            assert updated.rowcount == 1
+
+    checks = assert_security_check_totals(
+        monitoring_summary(world)
+    )
+
+    identity = checks["IDENTITY"]
+
+    assert identity["passed_events"] == 1
+    assert identity["failed_events"] == 1
+    assert identity["skipped_events"] == 1
+
+    assert identity["evaluated_events"] == 2
+
+    assert identity["evaluated_pass_percentage"] == 50.0
+
+
+def test_monitoring_checks_respects_filters(
+    monitoring_world,
+):
+    world = monitoring_world
+
+    seed_ml_monitoring_assessment(world)
+
+    reports = [
+        monitoring_summary(
+            world,
+            zone="OTHER-ZONE",
+        ),
+        monitoring_summary(
+            world,
+            origin=SourceOrigin.PHYSICAL_DEMO,
+        ),
+        monitoring_summary(
+            world,
+            start=world[3] + timedelta(hours=2),
+            end=world[3] + timedelta(hours=3),
+        ),
+    ]
+
+    for report in reports:
+        checks = assert_security_check_totals(report)
+
+        for item in checks.values():
+            assert item["total_events"] == 0
+            assert item["recorded_events"] == 0
 

@@ -15,10 +15,18 @@ URL = "/api/v1/c4/monitoring/summary"
 AUTH = {"Authorization": "Bearer test-only"}
 
 
-def make_client(monkeypatch, scope=None, fail=False):
+def make_client(
+    monkeypatch,
+    scope=None,
+    fail=False,
+    *,
+    snapshot_enabled=False,
+    snapshot_fail=False,
+):
     calls = {
         "sessions": 0,
         "queries": [],
+        "snapshots": [],
     }
 
     if scope is None:
@@ -65,12 +73,35 @@ def make_client(monkeypatch, scope=None, fail=False):
         fake_summary,
     )
 
+    def fake_ingestion_snapshot(session, as_of):
+        assert isinstance(session, FakeSession)
+
+        calls["snapshots"].append(as_of)
+
+        if snapshot_fail:
+            raise RuntimeError("Private ingestion snapshot error")
+
+        return {
+            "scope": "GLOBAL_INBOX_CURRENT",
+            "capacity": {
+                "stored_records": 24,
+                "max_stored_total": 10000,
+            },
+            "blocked_before_staging_count": None,
+            "production_approved": False,
+        }
+
     app = FastAPI()
 
     app.include_router(
         build_c4_monitoring_router(
             session_factory=session_factory,
             authorize=authorize,
+            ingestion_snapshot=(
+                fake_ingestion_snapshot
+                if snapshot_enabled
+                else None
+            ),
         )
     )
 
@@ -199,3 +230,184 @@ def test_monitoring_api_hides_internal_database_errors(monkeypatch):
         "C4 monitoring store unavailable"
     )
     assert "Private internal" not in response.text
+
+
+
+def make_global_monitoring_scope():
+    return MonitoringAccess(
+        allowed_origins=frozenset({
+            SourceOrigin.SIMULATED
+        }),
+        allow_all_zones=True,
+        allow_global_ingestion=True,
+    )
+
+
+def test_global_ingestion_snapshot_available(monkeypatch):
+    client, calls = make_client(
+        monkeypatch,
+        scope=make_global_monitoring_scope(),
+        snapshot_enabled=True,
+    )
+
+    response = client.get(
+        URL,
+        params={"source": "SIMULATED"},
+        headers=AUTH,
+    )
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+
+    data = response.json()
+
+    assert data["ingestion"]["scope"] == (
+        "GLOBAL_INBOX_CURRENT"
+    )
+
+    assert data["ingestion"]["capacity"]["stored_records"] == 24
+
+    assert data["ingestion"]["blocked_before_staging_count"] is None
+
+    assert data["ingestion"]["production_approved"] is False
+
+    assert calls["sessions"] == 1
+    assert len(calls["snapshots"]) == 1
+
+    assert calls["snapshots"][0] == (
+        calls["queries"][0]["window_end"]
+    )
+
+
+@pytest.mark.parametrize(
+    "scope, params",
+    [
+        (
+            MonitoringAccess(
+                allowed_origins=frozenset({
+                    SourceOrigin.SIMULATED
+                }),
+                allow_all_zones=True,
+            ),
+            {"source": "SIMULATED"},
+        ),
+        (
+            MonitoringAccess(
+                allowed_origins=frozenset({
+                    SourceOrigin.SIMULATED
+                }),
+                allowed_zones=frozenset({"Z01"}),
+                allow_global_ingestion=True,
+            ),
+            {"source": "SIMULATED", "zone": "Z01"},
+        ),
+        (
+            make_global_monitoring_scope(),
+            {"source": "SIMULATED", "zone": "Z01"},
+        ),
+        (
+            MonitoringAccess(
+                allowed_origins=frozenset({
+                    SourceOrigin.PHYSICAL_DEMO
+                }),
+                allow_all_zones=True,
+                allow_global_ingestion=True,
+            ),
+            {"source": "PHYSICAL_DEMO"},
+        ),
+    ],
+)
+def test_global_ingestion_snapshot_hidden(
+    monkeypatch,
+    scope,
+    params,
+):
+    client, calls = make_client(
+        monkeypatch,
+        scope=scope,
+        snapshot_enabled=True,
+    )
+
+    response = client.get(
+        URL,
+        params=params,
+        headers=AUTH,
+    )
+
+    assert response.status_code == 200
+    assert "ingestion" not in response.json()
+    assert calls["snapshots"] == []
+
+
+@pytest.mark.parametrize(
+    "headers, source, expected_status",
+    [
+        ({}, "SIMULATED", 401),
+        (AUTH, "PHYSICAL_DEMO", 403),
+    ],
+)
+def test_global_ingestion_snapshot_access_denied(
+    monkeypatch,
+    headers,
+    source,
+    expected_status,
+):
+    client, calls = make_client(
+        monkeypatch,
+        scope=make_global_monitoring_scope(),
+        snapshot_enabled=True,
+    )
+
+    response = client.get(
+        URL,
+        params={"source": source},
+        headers=headers,
+    )
+
+    assert response.status_code == expected_status
+
+    assert calls["sessions"] == 0
+    assert calls["snapshots"] == []
+
+
+def test_global_ingestion_snapshot_failure(monkeypatch):
+    client, calls = make_client(
+        monkeypatch,
+        scope=make_global_monitoring_scope(),
+        snapshot_enabled=True,
+        snapshot_fail=True,
+    )
+
+    response = client.get(
+        URL,
+        params={"source": "SIMULATED"},
+        headers=AUTH,
+    )
+
+    assert response.status_code == 503
+
+    assert response.json()["detail"] == (
+        "C4 monitoring store unavailable"
+    )
+
+    assert "Private ingestion" not in response.text
+
+    assert len(calls["snapshots"]) == 1
+
+
+def test_global_ingestion_snapshot_optional(monkeypatch):
+    client, calls = make_client(
+        monkeypatch,
+        scope=make_global_monitoring_scope(),
+    )
+
+    response = client.get(
+        URL,
+        params={"source": "SIMULATED"},
+        headers=AUTH,
+    )
+
+    assert response.status_code == 200
+    assert "ingestion" not in response.json()
+    assert calls["snapshots"] == []
+

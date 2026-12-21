@@ -185,3 +185,62 @@ def test_c4_monitoring_has_safe_preview_fallback() -> None:
     assert "error.message !== 'Request failed (404)'" in src
     assert "Operational monitoring API is not mounted" in src
     assert "C4 monitoring unavailable" in src
+
+
+
+def test_c4_enhanced_dashboard_renderers() -> None:
+    src = _read(C4_DIR / "c4_security.js")
+
+    for name in (
+        "c4IngestionProtection",
+        "c4ActivityTimeline",
+        "c4BehavioralMonitoring",
+        "c4SecurityVerification",
+        "c4RegistryLifecycle",
+        "c4RenderAlertExplorer",
+    ):
+        assert f"function {name}(" in src
+
+
+def test_c4_dashboard_monitoring_sections_connected() -> None:
+    src = _read(C4_DIR / "c4_security.js")
+
+    for name in (
+        "c4ActivityTimeline(data)",
+        "c4BehavioralMonitoring(data)",
+        "c4SecurityVerification(data)",
+        "c4RegistryLifecycle(registry)",
+    ):
+        assert src.count(name) >= 1
+
+
+def test_c4_alert_explorer_preserves_core_route() -> None:
+    obs = _read(REPO / "web" / "shared" / "observability.js")
+    app = _read(APP)
+
+    assert "renderEvidencePage(route)" in app
+    assert "c4RenderAlertExplorer(data.rows, alertFilters)" in obs
+    assert "endpoints.evidence(route,filters)" in obs
+
+
+def test_c4_alert_explorer_filter_controls() -> None:
+    src = _read(C4_DIR / "c4_security.js")
+
+    for label in (
+        "Search device ID",
+        "Search packet ID",
+        "Routing outcome",
+        "Security reason",
+        "Clear alert filters",
+        "Inspect security checks",
+    ):
+        assert label in src
+
+
+def test_c4_alert_explorer_safe_empty_state() -> None:
+    src = _read(C4_DIR / "c4_security.js")
+
+    assert "Security alert evidence unavailable" in src
+    assert "No matching security alerts" in src
+    assert "This does not establish a safe state." in src
+    assert "not all historical alerts" in src
