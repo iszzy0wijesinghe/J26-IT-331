@@ -44,7 +44,12 @@ from typing import Any, Protocol
 
 from shared.contracts.c4_trust import C4TrustAssessment
 from shared.contracts.telemetry import TelemetryPacket
-from shared.enums import C4RoutingOutcome, SourceOrigin
+from shared.enums import (
+    C4RoutingOutcome,
+    C4TrustLabel,
+    ProcessingStatus,
+    SourceOrigin,
+)
 
 
 class AcceptedTelemetryError(Exception):
@@ -121,6 +126,17 @@ def record_from_assessment(
         )
     if not assessment.mandatory_security_pass:
         raise AcceptedTelemetryError("mandatory security did not pass")
+    if assessment.trust_label is not C4TrustLabel.TRUSTED:
+        raise AcceptedTelemetryError(
+            "accepted telemetry requires a TRUSTED assessment"
+        )
+    if (
+        assessment.processing_status is ProcessingStatus.MODEL_UNAVAILABLE
+        or "MODEL_UNAVAILABLE" in assessment.reason_codes
+    ):
+        raise AcceptedTelemetryError(
+            "model-unavailable assessment cannot be accepted"
+        )
     if "DUPLICATE_RETRANSMISSION" in assessment.reason_codes:
         raise AcceptedTelemetryError("duplicate retransmission suppressed")
     if (
