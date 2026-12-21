@@ -1,5 +1,8 @@
 # C4 — Implementation Status
 
+> Current status: see the latest development checkpoint dated 2026-12-21 below. Earlier sections are retained as historical implementation evidence.
+
+
 **Date:** 2026-12-19 · **Branch:** `C4_V2` · **Test baseline:** 344 passed
 (225 C4), Ruff clean on all C4 scope.
 
@@ -59,3 +62,63 @@
 - `experiments/c4/run_performance.py 500`: timings in PERFORMANCE report
 - UI smoke: `http://localhost:5500/web/admin/` + `:8000/ui/admin/` serve;
   evidence endpoints return honest `NO_DATA`/`NOT_CONNECTED` states
+
+## Latest development checkpoint: 2026-12-21
+
+### Current development status
+
+Branch: C4_V2
+
+Latest selected C4 regression tests:
+- Unit: 489 passed.
+- Integration: 175 passed.
+- Total: 664 passed.
+- Failed: 0.
+- Ruff and JavaScript syntax checks: Passed.
+
+The previous 575-test committed checkpoint has been expanded
+by 89 passing tests.
+
+### Implemented and research-validated
+
+- ECDSA-based signed telemetry and certificate verification.
+- Mandatory identity, authentication, integrity, freshness
+  and replay protection.
+- Fail-closed security routing and evidence publication.
+- Local PostgreSQL ingestion inbox and replay persistence.
+- Accepted telemetry storage and C1 receipt tracking.
+- Frozen research behavioral ML model integration.
+- Firmware interoperability reference verification.
+- Offline signed telemetry capture and dataset export.
+- Research recovery authorization and transactional historical
+  recovery prototype.
+- Acknowledged operating-mode context and dynamic ML tests.
+- Process-local ingestion rate limiting.
+- Transactional PostgreSQL inbox capacity protection.
+- Read-only simulated retention planning.
+- Authorized ingestion and security monitoring.
+- Enhanced C4 overview and Security alerts dashboard.
+
+### Remaining development work
+
+1. Physical IoT firmware interoperability testing.
+2. Genuine ESP32 and LoRa signed telemetry collection.
+3. Controlled physical security experiment execution.
+4. Physical dataset labeling and independent ML evaluation.
+5. Real C4-to-C1 end-to-end handover verification.
+6. Coordinated C2 recovery and C3 operating-mode integration.
+7. Core-owned production API and database migration approval.
+8. Production device enrollment, TLS and credential management.
+9. Distributed admission controls and capacity validation.
+10. Approved retention and archival policy execution.
+11. Final physical and system-wide validation.
+
+Local research implementation is not equivalent to completed
+production Core integration.
+
+C1 receipt tracking is implemented, but actual downstream
+C1 processing acknowledgements have not been demonstrated
+in the observed research dashboard.
+
+Physical hardware verified: False.
+Production approved: False.

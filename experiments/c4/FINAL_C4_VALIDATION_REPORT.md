@@ -1,5 +1,8 @@
 # C4 — Final Validation Report
 
+> Current status: see the latest development checkpoint dated 2026-12-21 below. Earlier sections are retained as historical implementation evidence.
+
+
 **Component:** C4 — Fail-Closed Telemetry Trust & Behavioral Security
 **Project:** GeoNex Smart Landslide Warning and Prediction (J26-IT-331)
 **Branch:** `C4_V2` · **Date:** 2026-12-19
@@ -144,3 +147,72 @@ and performance measurements are all implemented and verified. The
 component is **research-ready and integration-ready**; production
 completion depends on the six Core/external items above — none of which
 are C4-internal work.
+
+## Latest development checkpoint: 2026-12-21
+
+### Latest C4 regression validation
+
+Validation date: 2026-12-21
+Branch: C4_V2
+
+| Validation | Result |
+|---|---|
+| C4 unit tests | 489 passed |
+| C4 integration tests | 175 passed |
+| Combined C4 tests | 664 passed |
+| Frontend tests (included in unit total) | 17 passed |
+| C4 Python lint checks | Passed |
+| C4 JavaScript syntax | Passed |
+| Core observability JavaScript syntax | Passed |
+| Research dashboard visual verification | Passed |
+| Alert filter manual verification | Passed |
+
+Commands executed:
+
+python -m pytest tests/unit -k c4 -q -x --tb=short
+
+python -m pytest tests/integration -k c4 -q -x --tb=short
+
+The unit run deselected 52 tests outside the selected C4 scope.
+The integration run deselected 13 tests.
+
+The existing Starlette TestClient dependency deprecation
+warning occurred in both test runs and did not cause a
+test failure.
+
+### New validation areas
+
+- Bounded ingestion admission.
+- PostgreSQL inbox capacity and concurrent transactions.
+- Read-only inbox retention planning.
+- Authorized global ingestion monitoring.
+- PostgreSQL monitoring snapshots.
+- Packet activity interval aggregation.
+- Behavioral score and historical threshold aggregation.
+- Mandatory security check status aggregation.
+- Enhanced dashboard renderer regression coverage.
+
+### Research scope
+
+The local research runtime uses the c4_research_local
+PostgreSQL schema and simulated signed telemetry.
+
+These test results establish the tested software behavior,
+not field performance, general attack-detection accuracy or
+production security assurance.
+
+The previous reports and experimental measurements remain
+historical evidence and must not be treated as newly measured
+performance or ML evaluation metrics.
+
+### Outstanding validation
+
+- Physical hardware measurements.
+- Hardware-origin signed telemetry verification.
+- Independently labeled physical behavioral ML evaluation.
+- Actual cross-component processing and acknowledgements.
+- Production migration, authorization and deployment approval.
+
+Research software regression validation: Passed.
+Physical hardware verification: Pending.
+Production approval: False.

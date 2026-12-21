@@ -1,5 +1,8 @@
 # C4 Frontend Implementation Report
 
+> Current status: see the latest development checkpoint dated 2026-12-21 below. Earlier sections are retained as historical implementation evidence.
+
+
 Component: **C4 — Fail-Closed Telemetry Trust & Behavioral Security**
 Date: 2026-12-18 · Branch: `C4_V2`
 Naming convention followed: module prefix `c4_`, CSS prefix `c4-`,
@@ -112,3 +115,107 @@ exactly those produced by `components/c4_trust/evidence.py` +
    assessments are published through the integrated pipeline.
 6. Browser-level visual verification pending (no automated browser test
    infra in repo; contract tests cover structure/fields/naming).
+
+## Latest development checkpoint: 2026-12-21
+
+### Enhanced monitoring dashboard
+
+The C4 overview now integrates both the existing stored
+evidence API and the authorized C4 monitoring summary API.
+
+Implemented and rendered in the local research dashboard:
+
+1. Color-coded security assessment statistics.
+2. Packet routing distribution and acceptance percentage.
+3. Packet activity timeline with UTC interval counts.
+4. Five mandatory security verification visualizations.
+5. Behavioral ML assessment monitoring.
+6. Behavioral score distribution.
+7. Historical model versions and matched decision thresholds.
+8. Inbox processing and retry statistics.
+9. Ingestion protection, rate limits and capacity monitoring.
+10. C4-to-C1 handover and durable acknowledgement statistics.
+11. Device registry status and certificate lifecycle charts.
+
+All charts use backend evidence or current registry and
+operational snapshots. Missing evidence is displayed explicitly.
+
+Historical threshold comparisons use matched stored decisions.
+The current model threshold must not be substituted for an
+unknown historical threshold.
+
+Mandatory-check percentages use evaluated checks only.
+Skipped, invalid and missing checks are reported separately.
+
+### Enhanced Security alerts page
+
+The existing security-alerts route remains connected to
+Core's renderEvidencePage function.
+
+A C4-specific alert explorer has been integrated into
+web/shared/observability.js without replacing the route.
+
+Implemented features:
+- Loaded rejected and quarantined alert counts.
+- Device ID search.
+- Packet ID search.
+- Routing outcome filtering.
+- Recorded reason-code filtering.
+- Expandable mandatory security verification details.
+- Clear alert filters.
+- Filter selections retained during evidence refresh.
+
+Alert counts represent the bounded loaded evidence sample,
+not every historical database assessment.
+
+The page remains read-only. No client-side trust decisions,
+certificate administration or quarantine release is enabled.
+
+### Updated file scope
+
+- web/shared/c4/c4_security.js
+- web/shared/c4/c4_security.css
+- web/shared/observability.js
+- tests/unit/test_c4_frontend.py
+
+Unlike the earlier frontend implementation described above,
+this phase includes a targeted extension of the existing
+Core Security alerts renderer.
+
+### Manual research dashboard verification
+
+Observed simulated evidence:
+- Total audited assessments: 24.
+- Accepted: 10.
+- Quarantined: 12.
+- Rejected: 2.
+- Loaded security alerts: 14.
+- ML-scored assessments: 20.
+- Below matched historical threshold: 10.
+- At or above matched historical threshold: 10.
+- Historical threshold: 0.0625.
+
+Registry snapshot:
+- Registered devices: 11.
+- Enabled devices: 6.
+- Disabled devices: 5.
+- Registered certificates: 11.
+- Active and time-valid certificates: 6.
+- Revoked certificates: 5.
+
+Registry status is not equivalent to a successful packet
+trust assessment.
+
+The dashboard was manually verified in the local research UI.
+The developer also confirmed that the enhanced alert filters
+and inspection controls worked correctly.
+
+### Frontend validation
+
+- Frontend regression tests: 17 passed.
+- JavaScript syntax checks: Passed.
+- Complete C4 unit suite: 489 passed.
+- Complete selected C4 integration suite: 175 passed.
+
+The 17 frontend tests are included in the unit-test total.
+Automated browser-level interaction coverage remains pending.
