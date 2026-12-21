@@ -216,3 +216,33 @@ performance or ML evaluation metrics.
 Research software regression validation: Passed.
 Physical hardware verification: Pending.
 Production approval: False.
+
+## Frontend consistency checkpoint: 2026-12-21
+
+### Frontend regression validation
+
+| Validation | Result |
+|---|---|
+| C4 unit tests | 495 passed, 52 deselected |
+| C4 integration tests | 175 passed, 13 deselected |
+| Frontend tests (unit subset) | 23 passed |
+| Total passing selected C4 tests | 670 |
+| Failed tests | 0 |
+| Ruff linting | Passed |
+| JavaScript syntax | Passed |
+| Git diff check | Passed |
+
+The frontend tests verify source-level contracts and regression guards.
+Manual local browser verification confirmed working evidence filters,
+device outcome charts and security alert reason distributions.
+
+The selected simulated sample contained 24 assessment events:
+10 accepted, 12 quarantined and 2 rejected. Two recorded duplicate
+retransmissions were present.
+
+These results describe research validation and simulated evidence.
+They do not establish production approval, physical hardware security
+validation or completed live C4-to-C1 integration.
+
+The existing Starlette TestClient dependency deprecation warning remains
+non-blocking for these test runs.
