@@ -1,5 +1,6 @@
 // Read-only GeoNex evidence dashboard. NO sample data, client-generated counts or emergency actions.
 import { endpoints, getJson } from './api.js';
+import { c4RenderAlertExplorer } from './c4/c4_security.js';
 
 export const EVIDENCE_ROUTES = new Set(['integrity','c1','c2','backup','correlations','golden','security','c4','security-alerts','rejections']);
 const filters = { window_hours: '168', source: 'PHYSICAL_DEMO', zone: '' };
@@ -95,7 +96,7 @@ function graph(items) {
   chartRoot.append(svgWrap);return chartRoot;
 }
 
-function renderPage(root, route, data){
+function renderPage(root, route, data, alertFilters){
   const wrap=h('div','page-content');
   if(data.status==='NOT_CONNECTED'){
     wrap.append(note('Database read access is disabled. Set GEONEX_OBSERVABILITY_DB_ENABLED=1 after migrations in the local developer preview.','notice--amber'));
@@ -167,7 +168,11 @@ function renderPage(root, route, data){
       'security-alerts':e=>[date(e.occurred_at),e.zone_id,e.device_id,e.packet_id,p(e,'routing_outcome'),num(p(e,'trust_score')),reasons(e)],
       rejections:e=>[date(e.occurred_at),e.zone_id,e.device_id,e.packet_id,p(e,'routing_outcome'),p(e,'mandatory_security_pass'),securityReason(e)],
     };
-    wrap.append(section('Stored component event history','Read-only, newest first. Event IDs, timestamps and reason codes come from persisted component evidence, never browser guesses.',table(headings[route]||[],(data.rows||[]).map(mapper[route]||(()=>[])))));
+    if(route==='security-alerts'){
+      wrap.append(c4RenderAlertExplorer(data.rows, alertFilters));
+    }else{
+      wrap.append(section('Stored component event history','Read-only, newest first. Event IDs, timestamps and reason codes come from persisted component evidence, never browser guesses.',table(headings[route]||[],(data.rows||[]).map(mapper[route]||(()=>[])))));
+    }
     if(route==='backup')wrap.append(note('Backup Pipe histories require independent packet provenance. A BACKUP_REQUEST is not proof of a successful physical response.'));
     if(route==='golden')wrap.append(note('Golden observations cannot replace raw immutable telemetry. A recovered/derived value must retain original source, observed time and provenance.'));
   }
@@ -178,6 +183,13 @@ export function renderEvidencePage(route){
   const root=h('div','evidence-root');
   const toolbar=h('div','evidence-toolbar');
   const content=h('div','evidence-result');
+  const alertFilters = {
+    device: '',
+    packet: '',
+    outcome: '',
+    reason: '',
+  };
+
   function setFilter(key,value){filters[key]=value;refresh();}
   toolbar.append(
     control('Period',[['24','Last 24h'],['168','Last 7d'],['720','Last 30d'],['2160','Last 90d']],filters.window_hours,v=>setFilter('window_hours',v)),
@@ -215,7 +227,7 @@ export function renderEvidencePage(route){
     try{
       const result=await getJson(endpoints.evidence(route,filters));
       if(myId!==requestId || !root.isConnected)return;
-      content.replaceChildren();renderPage(content,route,result);
+      content.replaceChildren();renderPage(content,route,result,alertFilters);
     }catch(e){if(myId===requestId && root.isConnected)content.replaceChildren(note(`Cannot read evidence: ${e.message}. Check migrations, GEONEX_OBSERVABILITY_DB_ENABLED and the local database.`,'notice--amber'));}
   }
   queueMicrotask(refresh);
