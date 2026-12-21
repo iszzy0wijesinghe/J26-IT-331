@@ -172,3 +172,36 @@ changes.
 - Phases 18–19: blocked on hardware / real dataset.
 - Phase 20–21: partially doable now (deployment doc); final validation
   rerun required after any new changes.
+
+## C4-to-C1 integration checkpoint: 2026-12-21
+
+The current C4-side accepted telemetry and transactional C1 handoff
+implementation has been developed and regression tested.
+
+Current capabilities supersede earlier proposed-only descriptions
+of C4-side persistence and handoff implementation.
+
+- Persistent accepted telemetry storage.
+- Transaction-bound C1 handoff worker.
+- Explicit source-origin filtering.
+- Acknowledgement receipts and retry protection.
+- Multi-measurement packet preservation.
+- Refusal of inconsistent and model-unavailable assessments.
+
+Validation:
+- C4 unit tests: 495 passed.
+- C4 integration tests: 185 passed.
+- C1-C4 contract tests: 7 passed.
+- Combined selected tests: 687 passed.
+- Accepted telemetry integration tests: 24 passed (included above).
+- Ruff and Git diff validation: passed.
+
+The C1 developer integration guide is available in
+C1_HANDOFF_DEVELOPER_GUIDE.md.
+
+Actual C1 model execution, production deployment approval,
+physical ESP32/LoRa validation and complete system integration
+remain unverified or dependent on team coordination.
+
+Earlier dated inspection results in this document are historical
+snapshots and must not be interpreted as the current C4 inventory.
