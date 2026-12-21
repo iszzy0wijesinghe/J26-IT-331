@@ -1668,40 +1668,114 @@ function renderDevices(events) {
   ]);
   return h('div', 'c4-view',
     c4Panel('C4 device trust overview',
-      'Aggregated from stored C4 assessments in the selected window. Trust labels reflect the latest stored assessment per device; certificate lifecycle state requires the persistent registry (NOT_ASSESSED until Core DB integration).',
+      'Aggregated from matching stored C4 assessments. Trust labels describe the latest assessment in the loaded sample, not a permanent device trust state.',
       c4Table(['Device', 'Zone(s)', 'Assessments', 'Accepted', 'Quarantined', 'Rejected', 'Latest trust', 'Latest assessment'], rows)),
-    c4Note('Per-device certificate status (ACTIVE / REVOKED / SUPERSEDED / DISABLED) is not stored in evidence events; it will be shown once the approved registry backend exists.', 'notice--amber'));
+    c4Note('Current aggregate device and certificate registry information is available in the C4 overview. Historical assessments do not establish current per-device registry status.', 'notice--amber'));
 }
 
-function renderCertificates(events) {
-  const certs = new Map();
-  for (const e of events) {
-    const fp = c4Payload(e, 'certificate_fingerprint');
-    const serial = c4Payload(e, 'certificate_serial');
-    if (!fp && serial === null) continue;
-    const key = fp || `serial:${serial}`;
-    if (!certs.has(key)) {
-      certs.set(key, { fingerprint: fp, serial, device: c4DeviceId(e), uses: 0, rejects: 0, last: null });
-    }
-    const c = certs.get(key);
-    c.uses += 1;
-    if (c4IsReject(e)) c.rejects += 1;
-    const t = e.occurred_at || '';
-    if (!c.last || t > c.last.occurred_at) c.last = e;
+
+function c4RecordedFlag(event, key) {
+  const value = c4Payload(event, key);
+
+  if (value === true) return c4Badge('YES', 'green');
+  if (value === false) return c4Badge('NO', 'neutral');
+
+  return c4Badge('NOT RECORDED', 'neutral');
+}
+
+function c4CertificateSerialText(value) {
+  if (value === null || value === undefined || value === '') {
+    return 'Not recorded';
   }
-  const rows = [...certs.values()].map(c => [
-    c.fingerprint ? `${c.fingerprint.slice(0, 23)}…` : '—',
-    c.serial === null || c.serial === undefined ? '—' : c.serial,
-    c.device,
+
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value)
+      ? String(value)
+      : 'Exact serial unavailable (numeric encoding)';
+  }
+
+  if (typeof value === 'string' && /^\d+$/.test(value)) {
+    return value;
+  }
+
+  return 'Unsupported serial format';
+}
+
+
+function renderCertificates(events) {
+  const certificates = new Map();
+
+  for (const e of events) {
+    const rawFingerprint = c4Payload(e, 'certificate_fingerprint');
+    const fingerprint =
+      typeof rawFingerprint === 'string' &&
+      /^[a-fA-F0-9]{64}$/.test(rawFingerprint)
+        ? rawFingerprint.toLowerCase()
+        : null;
+
+    const serial = c4Payload(e, 'certificate_serial');
+
+    if (!fingerprint && (serial === null || serial === undefined)) {
+      continue;
+    }
+
+    // Never merge records using an imprecise numeric serial.
+    const key = fingerprint || Symbol('unidentified-certificate');
+
+    if (!certificates.has(key)) {
+      certificates.set(key, {
+        fingerprint,
+        serials: new Set(),
+        devices: new Set(),
+        uses: 0,
+        rejects: 0,
+        last: null,
+      });
+    }
+
+    const c = certificates.get(key);
+
+    c.serials.add(c4CertificateSerialText(serial));
+    c.devices.add(c4DeviceId(e));
+    c.uses += 1;
+
+    if (c4IsReject(e)) c.rejects += 1;
+
+    if (!c.last || (e.occurred_at || '') > c.last.occurred_at) {
+      c.last = e;
+    }
+  }
+
+  const rows = [...certificates.values()].map(c => [
+    c.fingerprint || 'Fingerprint unavailable',
+    [...c.serials].join(', '),
+    [...c.devices].join(', '),
     c.uses,
     c.rejects,
-    c.last ? c4ReasonText(c.last) : '—',
+    c.last ? c4ReasonText(c.last) : 'Not recorded',
   ]);
+
   return h('div', 'c4-view',
-    c4Panel('Observed device certificates',
-      'Certificate fingerprints and serials come from stored C4 assessment payloads. Revocation/supersession status requires the registry backend (NOT_ASSESSED).',
-      c4Table(['Fingerprint (SHA-256, truncated)', 'Serial', 'Device', 'Assessments', 'Rejections', 'Latest reasons'], rows)),
-    c4Note('Full certificate PEMs and lifecycle state are never stored in evidence — fingerprints only, by design.', 'notice--amber'));
+    c4Panel(
+      'Observed device certificates',
+      'Historical certificate identifiers from loaded C4 evidence. Records without a valid fingerprint are displayed separately.',
+      c4Table([
+        'Fingerprint (SHA-256)',
+        'Certificate serial',
+        'Device',
+        'Assessments',
+        'Rejections',
+        'Latest reasons',
+      ], rows)
+    ),
+    c4Note(
+      'Current registry lifecycle totals are available in the C4 overview. Historical evidence does not establish current certificate lifecycle status.',
+      'notice--amber'
+    ),
+    c4Note(
+      'Large JSON numeric serials cannot be represented exactly by the browser. Exact serial display requires lossless backend serialization.'
+    )
+  );
 }
 
 function renderIntegrity(events) {
@@ -1717,7 +1791,7 @@ function renderIntegrity(events) {
     ]);
   return h('div', 'c4-view',
     c4Panel('Telemetry integrity & authentication failures',
-      'Packets rejected at the identity/authentication/integrity mandatory checks. payload_sha256 is the authenticated canonical-bytes hash — never the signature.',
+      'Recorded identity, authentication and integrity failures. A recorded payload SHA-256 identifies evaluated content; it does not independently prove authentication.',
       c4Table(['Time', 'Zone', 'Device', 'Packet', 'Payload SHA-256', 'Check results', 'Reasons'], rows)));
 }
 
@@ -1728,9 +1802,9 @@ function renderReplay(events) {
       c4Payload(e, 'is_recovery') === true || c4Payload(e, 'is_idempotent_duplicate') === true)
     .map(e => [
       c4FmtTime(e.occurred_at), c4ZoneId(e), c4DeviceId(e), e.packet_id || '—',
-      c4Payload(e, 'is_idempotent_duplicate') ? 'yes' : 'no',
-      c4Payload(e, 'is_recovery') ? 'yes' : 'no',
-      c4IsReject(e) ? 'REJECT' : 'PASS',
+      c4RecordedFlag(e, 'is_idempotent_duplicate'),
+      c4RecordedFlag(e, 'is_recovery'),
+      c4WorkspaceGateBadge(e),
       c4ReasonText(e),
     ]);
   return h('div', 'c4-view',
@@ -1773,7 +1847,7 @@ function renderAssessments(events) {
   const rows = events.map(e => [
     c4FmtTime(e.occurred_at), c4ZoneId(e), c4DeviceId(e), e.packet_id || '—',
     c4TrustBadge(e), c4OutcomeBadge(e),
-    c4Payload(e, 'mandatory_security_pass') === true ? 'PASS' : 'FAIL',
+    c4WorkspaceGateBadge(e),
     c4FmtScore(c4Payload(e, 'trust_score')),
     c4Payload(e, 'model_version') || '—',
     c4Payload(e, 'security_policy_version') || '—',
@@ -1822,15 +1896,15 @@ function renderEventLog(events) {
 
 const C4_VIEWS = {
   'c4-overview': { page: C4_EVIDENCE_PAGES.OVERVIEW, render: d => renderOverview(d) },
-  'c4-devices': { page: C4_EVIDENCE_PAGES.ASSESSMENTS, render: d => renderDevices(c4EventsOf(d)) },
-  'c4-certificates': { page: C4_EVIDENCE_PAGES.ASSESSMENTS, render: d => renderCertificates(c4EventsOf(d)) },
-  'c4-integrity': { page: C4_EVIDENCE_PAGES.REJECTIONS, render: d => renderIntegrity(c4EventsOf(d)) },
-  'c4-replay': { page: C4_EVIDENCE_PAGES.ASSESSMENTS, render: d => renderReplay(c4EventsOf(d)) },
-  'c4-anomalies': { page: C4_EVIDENCE_PAGES.ASSESSMENTS, render: d => renderAnomalies(c4EventsOf(d)) },
-  'c4-quarantine': { page: C4_EVIDENCE_PAGES.ASSESSMENTS, render: d => renderQuarantine(c4EventsOf(d)) },
-  'c4-assessments': { page: C4_EVIDENCE_PAGES.ASSESSMENTS, render: d => renderAssessments(c4EventsOf(d)) },
-  'c4-evidence': { page: C4_EVIDENCE_PAGES.ASSESSMENTS, render: d => renderEvidence(c4EventsOf(d)) },
-  'c4-events': { page: C4_EVIDENCE_PAGES.ASSESSMENTS, render: d => renderEventLog(c4EventsOf(d)) },
+  'c4-devices': { page: C4_EVIDENCE_PAGES.ASSESSMENTS, render: (d, state) => c4RenderEvidenceWorkspace('c4-devices', c4EventsOf(d), state, renderDevices, d) },
+  'c4-certificates': { page: C4_EVIDENCE_PAGES.ASSESSMENTS, render: (d, state) => c4RenderEvidenceWorkspace('c4-certificates', c4EventsOf(d), state, renderCertificates, d) },
+  'c4-integrity': { page: C4_EVIDENCE_PAGES.REJECTIONS, render: (d, state) => c4RenderEvidenceWorkspace('c4-integrity', c4EventsOf(d), state, renderIntegrity, d) },
+  'c4-replay': { page: C4_EVIDENCE_PAGES.ASSESSMENTS, render: (d, state) => c4RenderEvidenceWorkspace('c4-replay', c4EventsOf(d), state, renderReplay, d) },
+  'c4-anomalies': { page: C4_EVIDENCE_PAGES.ASSESSMENTS, render: (d, state) => c4RenderEvidenceWorkspace('c4-anomalies', c4EventsOf(d), state, renderAnomalies, d) },
+  'c4-quarantine': { page: C4_EVIDENCE_PAGES.ASSESSMENTS, render: (d, state) => c4RenderEvidenceWorkspace('c4-quarantine', c4EventsOf(d), state, renderQuarantine, d) },
+  'c4-assessments': { page: C4_EVIDENCE_PAGES.ASSESSMENTS, render: (d, state) => c4RenderEvidenceWorkspace('c4-assessments', c4EventsOf(d), state, renderAssessments, d) },
+  'c4-evidence': { page: C4_EVIDENCE_PAGES.ASSESSMENTS, render: (d, state) => c4RenderEvidenceWorkspace('c4-evidence', c4EventsOf(d), state, renderEvidence, d) },
+  'c4-events': { page: C4_EVIDENCE_PAGES.ASSESSMENTS, render: (d, state) => c4RenderEvidenceWorkspace('c4-events', c4EventsOf(d), state, renderEventLog, d) },
 };
 
 export function renderC4Route(route) {
@@ -1839,6 +1913,13 @@ export function renderC4Route(route) {
   if (!view) return h('div', 'page-content', c4Empty('Unknown C4 view', `No C4 module registered for route "${route}".`));
 
   const filters = { ...C4_FILTER_DEFAULTS };
+  const detailFilters = {
+    device: '',
+    packet: '',
+    outcome: '',
+    reason: '',
+  };
+
   const root = h('div', 'c4-root');
   const content = h('div', 'c4-content');
   let requestId = 0;
@@ -1891,6 +1972,7 @@ export function renderC4Route(route) {
       if (
         document.hidden ||
         activeRequests > 0 ||
+        content.contains(document.activeElement) ||
         content.querySelector('details[open]')
       ) {
         return;
@@ -1974,7 +2056,7 @@ export function renderC4Route(route) {
     try {
       const data = await c4FetchEvidence(view.page, selectedFilters);
       if (myId !== requestId || !root.isConnected) return;
-      content.replaceChildren(view.render(data));
+      content.replaceChildren(view.render(data, detailFilters));
       refreshStatus.textContent =
         'Last checked: ' + new Date().toLocaleTimeString();
 
@@ -2207,7 +2289,7 @@ export function c4RenderAlertExplorer(rows, filters) {
   ].sort();
 
   const controls = h('div', 'c4-alert-filters');
-  const result = h('div', 'c4-alert-results');
+  const result = h('div', 'c4-alert-results c4-workspace-results');
 
   const matchCount = h('p', 'c4-alert-match-count');
   matchCount.setAttribute('aria-live', 'polite');
@@ -2442,18 +2524,23 @@ export function c4RenderAlertExplorer(rows, filters) {
     ]);
 
     result.replaceChildren(
-      c4Table(
-        [
-          'Time',
-          'Zone',
-          'Device',
-          'Packet',
-          'Outcome',
-          'Recorded score',
-          'Reason codes',
-          'Verification details',
-        ],
-        tableRows
+      c4WorkspaceVisuals('security-alerts', matches),
+      c4Panel(
+        'Matching security alerts',
+        'Stored rejected and quarantined assessments matching the investigation filters.',
+        c4Table(
+          [
+            'Time',
+            'Zone',
+            'Device',
+            'Packet',
+            'Outcome',
+            'Recorded score',
+            'Reason codes',
+            'Verification details',
+          ],
+          tableRows
+        )
       )
     );
   }
@@ -2465,12 +2552,887 @@ export function c4RenderAlertExplorer(rows, filters) {
       'Investigate security alerts',
       'Read-only filters applied to the loaded evidence. Recorded scores are not security strength or landslide-risk percentages.',
       controls,
-      matchCount,
-      result
-    )
+      matchCount
+    ),
+    result
   );
 
   c4RenderAlertResults();
 
   return container;
+}
+
+
+/* Shared C4 evidence workspace */
+
+export function c4StyleCoreEvidencePage(route, root, toolbar) {
+  if (!['c4', 'security-alerts', 'rejections'].includes(route)) {
+    return;
+  }
+
+  c4EnsureCss();
+
+  root.classList.add('c4-root', 'c4-core-evidence-root');
+  toolbar.classList.add('c4-toolbar');
+
+  for (const label of toolbar.querySelectorAll('.evidence-filter')) {
+    label.classList.add('c4-filter');
+  }
+
+  for (const input of toolbar.querySelectorAll('.evidence-select')) {
+    input.classList.add('c4-select');
+  }
+}
+
+function c4WorkspaceSubset(route, events) {
+  switch (route) {
+    case 'c4-integrity':
+      return events.filter(e => c4IsReject(e) && (
+        c4HasReason(e, 'SIGNATURE_')
+        || c4HasReason(e, 'MALFORMED_')
+        || c4HasReason(e, 'CERTIFICATE_')
+        || c4HasReason(e, 'DEVICE_')
+      ));
+
+    case 'c4-replay':
+      return events.filter(e =>
+        c4HasReason(e, 'REPLAY')
+        || c4HasReason(e, 'DUPLICATE')
+        || c4HasReason(e, 'SESSION_RESET')
+        || c4HasReason(e, 'AUTHORIZED_RECOVERY')
+        || c4Payload(e, 'is_recovery') === true
+        || c4Payload(e, 'is_idempotent_duplicate') === true
+      );
+
+    case 'c4-anomalies':
+      return events.filter(e =>
+        c4IsQuarantine(e)
+        || c4Payload(e, 'trust_label') === 'SUSPICIOUS'
+      );
+
+    case 'c4-quarantine':
+      return events.filter(c4IsQuarantine);
+
+    default:
+      return events;
+  }
+}
+
+function c4WorkspaceReasonCodes(event) {
+  const codes = c4ReasonList(event);
+
+  return Array.isArray(codes)
+    ? codes.filter(code => typeof code === 'string')
+    : [];
+}
+
+function c4WorkspaceMetrics(route, events) {
+  const count = predicate => events.filter(predicate).length;
+
+  const outcome = (event, value) =>
+    c4Payload(event, 'routing_outcome') === value;
+
+  const accepted = count(e => outcome(e, 'ACCEPT'));
+  const rejected = count(e => outcome(e, 'REJECT'));
+  const quarantined = count(e => outcome(e, 'QUARANTINE'));
+
+  const duplicates = count(e =>
+    c4Payload(e, 'is_idempotent_duplicate') === true
+  );
+
+  const recovery = count(e =>
+    c4Payload(e, 'is_recovery') === true
+  );
+
+  const unavailable = count(e =>
+    c4WorkspaceReasonCodes(e).includes('MODEL_UNAVAILABLE')
+  );
+
+  const metric = (title, value, detail, tone) =>
+    c4Metric(title, value, detail, tone);
+
+  const cards = [
+    metric(
+      'Loaded records',
+      events.length,
+      'Current page evidence sample',
+      'blue'
+    ),
+  ];
+
+  if (route === 'c4-certificates') {
+    const fingerprints = events.map(e =>
+      c4Payload(e, 'certificate_fingerprint')
+    ).filter(v => typeof v === 'string' && v.length > 0);
+
+    cards.push(
+      metric(
+        'Observed fingerprints',
+        new Set(fingerprints).size,
+        'Distinct recorded fingerprints',
+        'teal'
+      ),
+      metric(
+        'With fingerprint',
+        fingerprints.length,
+        'Evidence records',
+        'green'
+      ),
+      metric(
+        'Without fingerprint',
+        events.length - fingerprints.length,
+        'Fingerprint not recorded',
+        'neutral'
+      )
+    );
+
+  } else if (route === 'c4-integrity') {
+    for (const name of ['IDENTITY', 'AUTHENTICATION', 'INTEGRITY']) {
+      const failures = count(e => {
+        const checks = c4Payload(e, 'security_checks');
+
+        return Array.isArray(checks) && checks.some(c =>
+          c && c.name === name && c.status === 'FAIL'
+        );
+      });
+
+      cards.push(metric(
+        name + ' failures',
+        failures,
+        'Recorded check failures; may overlap',
+        'red'
+      ));
+    }
+
+  } else if (route === 'c4-replay') {
+    cards.push(
+      metric(
+        'Idempotent retransmissions',
+        duplicates,
+        'Recorded duplicate confirmations',
+        'purple'
+      ),
+      metric(
+        'Recovery records',
+        recovery,
+        'Recorded recovery flag',
+        'teal'
+      ),
+      metric(
+        'Rejected',
+        rejected,
+        'Stored REJECT outcomes',
+        'red'
+      )
+    );
+
+  } else if (route === 'c4-anomalies') {
+    const scored = count(e => {
+      const score = c4Payload(e, 'behavioural_score');
+
+      return typeof score === 'number'
+        && Number.isFinite(score)
+        && score >= 0
+        && score <= 1;
+    });
+
+    cards.push(
+      metric(
+        'Recorded ML scores',
+        scored,
+        'Scored records, including retransmissions',
+        'teal'
+      ),
+      metric(
+        'Quarantined',
+        quarantined,
+        'Stored QUARANTINE outcomes',
+        'amber'
+      ),
+      metric(
+        'Model unavailable',
+        unavailable,
+        'Recorded unavailable-model reasons',
+        'red'
+      )
+    );
+
+  } else if (route === 'c4-quarantine') {
+    const behavioral = count(e =>
+      c4Payload(e, 'security_event_category')
+        === 'BEHAVIORAL_QUARANTINE'
+    );
+
+    cards.push(
+      metric(
+        'Behavioral quarantine',
+        behavioral,
+        'Recorded security category',
+        'amber'
+      ),
+      metric(
+        'Model unavailable',
+        unavailable,
+        'Recorded reason code',
+        'red'
+      ),
+      metric(
+        'Duplicate records',
+        duplicates,
+        'Recorded duplicate flag; may overlap',
+        'purple'
+      )
+    );
+
+  } else {
+    if (route === 'c4-devices') {
+      const ids = events.map(e => e.device_id)
+        .filter(id => typeof id === 'string' && id.length > 0);
+
+      cards.push(metric(
+        'Observed devices',
+        new Set(ids).size,
+        'Devices represented in loaded evidence',
+        'teal'
+      ));
+    }
+
+    cards.push(
+      metric(
+        'Accepted', accepted, 'Stored ACCEPT outcomes', 'green'
+      ),
+      metric(
+        'Quarantined', quarantined,
+        'Stored QUARANTINE outcomes', 'amber'
+      ),
+      metric(
+        'Rejected', rejected, 'Stored REJECT outcomes', 'red'
+      )
+    );
+
+    const other = events.length - accepted - rejected - quarantined;
+
+    if (other > 0) {
+      cards.push(metric(
+        'Other outcomes',
+        other,
+        'Other or unavailable routing outcomes',
+        'neutral'
+      ));
+    }
+  }
+
+  return h('div', 'c4-workspace-metrics', cards);
+}
+
+function c4WorkspaceGateBadge(event) {
+  const result = c4Payload(event, 'mandatory_security_pass');
+
+  if (result === true) return c4Badge('PASS', 'green');
+  if (result === false) return c4Badge('FAIL', 'red');
+
+  return c4Badge('NOT RECORDED', 'neutral');
+}
+
+function c4WorkspaceCoreTable(route, events) {
+  const title = route === 'rejections'
+    ? 'Rejected packet evidence'
+    : 'Packet assessment history';
+
+  return c4Panel(
+    title,
+    'Stored component evidence. No client-side trust decisions.',
+    c4Table(
+      [
+        'Time', 'Zone', 'Device', 'Packet',
+        'Outcome', 'Mandatory check', 'Reasons',
+      ],
+      events.map(e => [
+        c4FmtTime(e.occurred_at),
+        c4ZoneId(e),
+        c4DeviceId(e),
+        e.packet_id || 'Not recorded',
+        c4OutcomeBadge(e),
+        c4WorkspaceGateBadge(e),
+        c4ReasonText(e),
+      ])
+    )
+  );
+}
+
+export function c4RenderEvidenceWorkspace(
+  route,
+  rows,
+  state,
+  renderer = null,
+  metadata = null
+) {
+  c4EnsureCss();
+
+  if (
+    !Array.isArray(rows)
+    || rows.some(e => !e || typeof e !== 'object')
+  ) {
+    return c4Empty(
+      'Stored evidence unavailable',
+      'A valid evidence response is required.'
+    );
+  }
+
+  const events = c4WorkspaceSubset(route, rows);
+  const root = h('div', 'c4-view c4-evidence-workspace');
+
+  if (metadata) {
+    root.append(c4Note(
+      'Source: ' + String(metadata.source_scope || 'Not reported')
+      + ' | Stored evidence | Not a certified live safety feed'
+    ));
+
+    if (metadata.more_rows_possible) {
+      root.append(c4Note(
+        'Only a bounded recent evidence sample is available.',
+        'notice--amber'
+      ));
+    }
+  }
+
+  root.append(c4Panel(
+    'Evidence summary',
+    'Counts describe records loaded for this page before local search filters.',
+    c4WorkspaceMetrics(route, events)
+  ));
+
+  const controls = h('div', 'c4-alert-filters');
+  const output = h('div', 'c4-workspace-results');
+  const label = h('p', 'c4-alert-match-count');
+  label.setAttribute('aria-live', 'polite');
+
+  const fields = [];
+
+  function c4AddSearch(title, key, placeholder) {
+    const input = h('input', 'evidence-select c4-alert-input');
+
+    input.type = 'search';
+    input.placeholder = placeholder;
+    input.maxLength = 256;
+    input.value = state[key] || '';
+
+    input.setAttribute('aria-label', title);
+
+    input.addEventListener('input', () => {
+      state[key] = input.value;
+      c4UpdateWorkspace();
+    });
+
+    fields.push([key, input]);
+
+    controls.append(h(
+      'label', 'c4-alert-filter',
+      h('span', '', title), input
+    ));
+  }
+
+  function c4AddSelect(title, key, values) {
+    const select = h('select', 'evidence-select c4-alert-select');
+
+    select.setAttribute('aria-label', title);
+
+    if (state[key] && !values.some(v => v[0] === state[key])) {
+      values.push([
+        state[key],
+        state[key] + ' (not in current sample)',
+      ]);
+    }
+
+    for (const [value, name] of values) {
+      const option = h('option', '', name);
+      option.value = value;
+      select.append(option);
+    }
+
+    select.value = state[key] || '';
+
+    select.addEventListener('change', () => {
+      state[key] = select.value;
+      c4UpdateWorkspace();
+    });
+
+    fields.push([key, select]);
+
+    controls.append(h(
+      'label', 'c4-alert-filter',
+      h('span', '', title), select
+    ));
+  }
+
+  c4AddSearch('Device ID', 'device', 'Search device ID');
+  c4AddSearch('Packet ID', 'packet', 'Search packet ID');
+
+  c4AddSelect('Routing outcome', 'outcome', [
+    ['', 'All outcomes'],
+    ['ACCEPT', 'Accepted'],
+    ['QUARANTINE', 'Quarantined'],
+    ['REJECT', 'Rejected'],
+  ]);
+
+  const reasons = [
+    ...new Set(events.flatMap(c4WorkspaceReasonCodes))
+  ].sort();
+
+  c4AddSelect('Security reason', 'reason', [
+    ['', 'All reason codes'],
+    ...reasons.map(code => [code, code]),
+  ]);
+
+  const clear = h(
+    'button',
+    'button button--subtle c4-alert-clear',
+    'Clear filters'
+  );
+
+  clear.type = 'button';
+
+  clear.addEventListener('click', () => {
+    for (const [key, field] of fields) {
+      state[key] = '';
+      field.value = '';
+    }
+
+    c4UpdateWorkspace();
+  });
+
+  controls.append(clear);
+
+  function c4UpdateWorkspace() {
+    const device = String(state.device || '').trim().toLowerCase();
+    const packet = String(state.packet || '').trim().toLowerCase();
+
+    const matches = events.filter(e =>
+      (!device
+        || String(c4DeviceId(e) || '').toLowerCase().includes(device))
+      && (!packet
+        || String(e.packet_id || '').toLowerCase().includes(packet))
+      && (!state.outcome
+        || c4Payload(e, 'routing_outcome') === state.outcome)
+      && (!state.reason
+        || c4WorkspaceReasonCodes(e).includes(state.reason))
+    );
+
+    label.textContent =
+      `Showing ${matches.length} of ${events.length} loaded evidence records`;
+
+    if (!matches.length) {
+      output.replaceChildren(c4Empty(
+        'No matching evidence records',
+        'No loaded records match these filters. This is not a safe-state indication.'
+      ));
+
+      return;
+    }
+
+    output.replaceChildren(
+      c4WorkspaceVisuals(route, matches),
+      renderer
+        ? renderer(matches)
+        : c4WorkspaceCoreTable(route, matches)
+    );
+  }
+
+  root.append(
+    c4Panel(
+      'Investigate stored evidence',
+      '',
+      controls,
+      label
+    ),
+    output
+  );
+
+  c4UpdateWorkspace();
+
+  return root;
+}
+
+
+// --- Filtered evidence visualizations --------------------------------------
+
+function c4ChartCount(events, getLabels) {
+  const counts = new Map();
+
+  for (const e of events) {
+    const labels = [...new Set(getLabels(e))];
+
+    for (const label of labels) {
+      counts.set(label, (counts.get(label) || 0) + 1);
+    }
+  }
+
+  return [...counts.entries()].sort(
+    (a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]))
+  );
+}
+
+function c4ChartField(event, key) {
+  const value = c4Payload(event, key);
+
+  return typeof value === 'string' && value.trim()
+    ? value
+    : 'NOT RECORDED';
+}
+
+function c4ChartTone(value) {
+  if (['ACCEPT', 'TRUSTED', 'PASS'].includes(value)) {
+    return 'green';
+  }
+
+  if ([
+    'QUARANTINE',
+    'SUSPICIOUS',
+    'SKIPPED',
+    'BEHAVIORAL_QUARANTINE',
+  ].includes(value)) {
+    return 'amber';
+  }
+
+  if ([
+    'REJECT',
+    'UNTRUSTED',
+    'FAIL',
+    'MANDATORY_SECURITY_FAILURE',
+    'MODEL_UNAVAILABLE_QUARANTINE',
+  ].includes(value)) {
+    return 'red';
+  }
+
+  if (['NOT RECORDED', 'MISSING', 'OTHER'].includes(value)) {
+    return 'neutral';
+  }
+
+  if (value === 'INVALID') return 'purple';
+
+  return 'teal';
+}
+
+function c4ChartBars(title, subtitle, entries, fixedTone = null) {
+  if (!entries.length) {
+    return c4Panel(
+      title,
+      subtitle,
+      c4Empty('No chart data', 'No matching recorded values are available.')
+    );
+  }
+
+  const visible = entries.slice(0, 12);
+  const maximum = Math.max(1, ...visible.map(entry => entry[1]));
+
+  const rows = visible.map(([name, count]) => {
+    const tone = fixedTone || c4ChartTone(name);
+
+    const fill = h(
+      'div',
+      `c4-detail-chart-fill c4-detail-chart-fill--${tone}`
+    );
+
+    fill.style.width = `${100 * count / maximum}%`;
+
+    const track = h('div', 'c4-detail-chart-track', fill);
+    track.setAttribute('aria-hidden', 'true');
+
+    return h(
+      'div',
+      'c4-detail-chart-row',
+      h(
+        'div',
+        'c4-detail-chart-heading',
+        h('span', '', name),
+        h('strong', '', c4FmtCount(count))
+      ),
+      track
+    );
+  });
+
+  return c4Panel(
+    title,
+    subtitle,
+    h('div', 'c4-detail-chart', rows),
+    entries.length > visible.length
+      ? h(
+          'p',
+          'muted',
+          `Showing ${visible.length} of ${entries.length} categories.`
+        )
+      : null
+  );
+}
+
+function c4ChartStack(title, entries) {
+  const total = entries.reduce((sum, entry) => sum + entry[1], 0);
+  const track = h('div', 'c4-detail-chart-stack');
+
+  track.setAttribute('aria-hidden', 'true');
+
+  for (const [name, count] of entries) {
+    if (!count || !total) continue;
+
+    const segment = h(
+      'div',
+      `c4-detail-chart-fill c4-detail-chart-fill--${c4ChartTone(name)}`
+    );
+
+    segment.style.width = `${100 * count / total}%`;
+    track.append(segment);
+  }
+
+  const legend = h(
+    'div',
+    'c4-detail-chart-legend',
+    entries.map(([name, count]) =>
+      h(
+        'span',
+        '',
+        h(
+          'i',
+          `c4-detail-chart-dot c4-detail-chart-fill--${c4ChartTone(name)}`
+        ),
+        `${name}: `,
+        h('strong', '', c4FmtCount(count))
+      )
+    )
+  );
+
+  return h(
+    'div',
+    'c4-detail-chart-card',
+    h(
+      'div',
+      'c4-detail-chart-heading',
+      h('strong', '', title),
+      h('small', 'muted', `${total} assessments`)
+    ),
+    track,
+    legend
+  );
+}
+
+function c4ChartDeviceOutcomes(events) {
+  const devices = aggregateDevices(events);
+
+  const cards = devices.slice(0, 12).map(d =>
+    c4ChartStack(d.device_id, [
+      ['ACCEPT', d.accept],
+      ['QUARANTINE', d.quarantine],
+      ['REJECT', d.reject],
+      ['OTHER', d.total - d.accept - d.quarantine - d.reject],
+    ])
+  );
+
+  return c4Panel(
+    'Device security outcomes',
+    'Routing outcomes in the matching evidence sample, not permanent device trust scores.',
+    h('div', 'c4-detail-chart-cards', cards),
+    devices.length > 12
+      ? h('p', 'muted', `Showing 12 of ${devices.length} device groups.`)
+      : null
+  );
+}
+
+function c4ChartIntegrityChecks(events) {
+  const names = [
+    'IDENTITY',
+    'AUTHENTICATION',
+    'INTEGRITY',
+    'FRESHNESS',
+    'REPLAY',
+  ];
+
+  const cards = names.map(name => {
+    const counts = {
+      PASS: 0,
+      FAIL: 0,
+      SKIPPED: 0,
+      INVALID: 0,
+      MISSING: 0,
+    };
+
+    for (const e of events) {
+      const checks = c4Payload(e, 'security_checks');
+
+      if (!Array.isArray(checks)) {
+        counts.MISSING += 1;
+        continue;
+      }
+
+      const matching = checks.filter(c => c && c.name === name);
+
+      if (!matching.length) {
+        counts.MISSING += 1;
+      } else if (
+        matching.length !== 1 ||
+        !['PASS', 'FAIL', 'SKIPPED'].includes(matching[0].status)
+      ) {
+        counts.INVALID += 1;
+      } else {
+        counts[matching[0].status] += 1;
+      }
+    }
+
+    return c4ChartStack(name, Object.entries(counts));
+  });
+
+  return c4Panel(
+    'Mandatory security verification',
+    'Check outcomes in the matching integrity evidence only. Skipped checks are not passes or failures.',
+    h('div', 'c4-detail-chart-cards', cards)
+  );
+}
+
+function c4ChartBehavioralProbabilities(events) {
+  const bins = Array(10).fill(0);
+
+  let scored = 0;
+  let excluded = 0;
+
+  for (const e of events) {
+    const score = c4Payload(e, 'behavioural_score');
+
+    if (
+      c4Payload(e, 'mandatory_security_pass') !== true ||
+      c4Payload(e, 'is_idempotent_duplicate') !== false ||
+      c4Payload(e, 'security_event_category') === 'MODEL_UNAVAILABLE_QUARANTINE' ||
+      c4WorkspaceReasonCodes(e).includes('MODEL_UNAVAILABLE') ||
+      typeof score !== 'number' ||
+      !Number.isFinite(score) ||
+      score < 0 ||
+      score > 1
+    ) {
+      excluded += 1;
+      continue;
+    }
+
+    bins[Math.min(9, Math.floor(score * 10))] += 1;
+    scored += 1;
+  }
+
+  if (!scored) {
+    return c4Panel(
+      'Behavioral score distribution',
+      `${excluded} matching records excluded.`,
+      c4Empty(
+        'No eligible behavioral scores',
+        'Valid scored, gate-passed, non-duplicate evidence is required.'
+      )
+    );
+  }
+
+  const entries = bins.map((count, index) => [
+    `${(index / 10).toFixed(1)} - ${((index + 1) / 10).toFixed(1)}`,
+    count,
+  ]);
+
+  return c4ChartBars(
+    'Behavioral score distribution',
+    `${scored} scored assessments; ${excluded} excluded. Lower bounds are included; upper bounds excluded except 1.0. Scores represent suspicious-class probability, not landslide risk or cryptographic security.`,
+    entries,
+    'teal'
+  );
+}
+
+function c4WorkspaceVisuals(route, events) {
+  if (!events.length) {
+    return c4Empty(
+      'No visualization data',
+      'No matching stored evidence is available.'
+    );
+  }
+
+  if (route === 'c4-devices') {
+    return c4ChartDeviceOutcomes(events);
+  }
+
+  if (route === 'c4-integrity') {
+    return c4ChartIntegrityChecks(events);
+  }
+
+  if (route === 'c4-anomalies') {
+    return c4ChartBehavioralProbabilities(events);
+  }
+
+  if (route === 'c4-certificates') {
+    const entries = c4ChartCount(events, e => {
+      const fp = c4Payload(e, 'certificate_fingerprint');
+
+      return [
+        typeof fp === 'string' && /^[a-fA-F0-9]{64}$/.test(fp)
+          ? fp.toLowerCase()
+          : 'Missing or invalid fingerprint',
+      ];
+    });
+
+    return c4ChartBars(
+      'Certificate evidence distribution',
+      'Assessment counts by recorded SHA-256 fingerprint, not current certificate lifecycle status.',
+      entries,
+      'teal'
+    );
+  }
+
+  if (['rejections', 'security-alerts', 'c4-replay'].includes(route)) {
+    const entries = c4ChartCount(events, e => {
+      const reasons = c4WorkspaceReasonCodes(e);
+
+      return reasons.length ? reasons : ['NOT RECORDED'];
+    });
+
+    return c4ChartBars(
+      route === 'c4-replay'
+        ? 'Recorded replay-related reasons'
+        : 'Security reason distribution',
+      'Matching assessments per reason code. One assessment may contain multiple reasons; reason counts may overlap.',
+      entries,
+      route === 'rejections' ? 'red' : 'teal'
+    );
+  }
+
+  if (route === 'c4-assessments') {
+    return c4ChartBars(
+      'Trust label distribution',
+      'Stored trust labels in the matching assessment sample.',
+      c4ChartCount(events, e => [
+        c4ChartField(e, 'trust_label'),
+      ])
+    );
+  }
+
+  if ([
+    'c4-quarantine',
+    'c4-evidence',
+    'c4-events',
+  ].includes(route)) {
+    return c4ChartBars(
+      route === 'c4-quarantine'
+        ? 'Quarantine categories'
+        : 'Security event categories',
+      'Recorded event categories in the matching evidence sample.',
+      c4ChartCount(events, e => [
+        c4ChartField(e, 'security_event_category'),
+      ])
+    );
+  }
+
+  const outcomes = ['ACCEPT', 'QUARANTINE', 'REJECT'];
+  const counts = outcomes.map(outcome => [
+    outcome,
+    events.filter(e => c4Payload(e, 'routing_outcome') === outcome).length,
+  ]);
+
+  counts.push([
+    'OTHER',
+    events.length - counts.reduce((sum, entry) => sum + entry[1], 0),
+  ]);
+
+  return c4Panel(
+    'Routing outcome distribution',
+    'Stored routing outcomes for matching assessments, including duplicate records where present.',
+    c4ChartStack('Matching assessments', counts)
+  );
 }

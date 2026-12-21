@@ -1,6 +1,10 @@
 // Read-only GeoNex evidence dashboard. NO sample data, client-generated counts or emergency actions.
 import { endpoints, getJson } from './api.js';
-import { c4RenderAlertExplorer } from './c4/c4_security.js';
+import {
+  c4RenderAlertExplorer,
+  c4RenderEvidenceWorkspace,
+  c4StyleCoreEvidencePage,
+} from './c4/c4_security.js';
 
 export const EVIDENCE_ROUTES = new Set(['integrity','c1','c2','backup','correlations','golden','security','c4','security-alerts','rejections']);
 const filters = { window_hours: '168', source: 'PHYSICAL_DEMO', zone: '' };
@@ -170,6 +174,10 @@ function renderPage(root, route, data, alertFilters){
     };
     if(route==='security-alerts'){
       wrap.append(c4RenderAlertExplorer(data.rows, alertFilters));
+    }else if(route==='c4' || route==='rejections'){
+      wrap.append(
+        c4RenderEvidenceWorkspace(route, data.rows, alertFilters)
+      );
     }else{
       wrap.append(section('Stored component event history','Read-only, newest first. Event IDs, timestamps and reason codes come from persisted component evidence, never browser guesses.',table(headings[route]||[],(data.rows||[]).map(mapper[route]||(()=>[])))));
     }
@@ -211,6 +219,13 @@ export function renderEvidencePage(route){
       else {
         pollTimer=setInterval(()=>{
           if(!root.isConnected){clearInterval(pollTimer);pollTimer=null;return;}
+          if (
+            ['c4', 'security-alerts', 'rejections'].includes(route)
+            && (
+              content.contains(document.activeElement)
+              || content.querySelector('details[open]')
+            )
+          ) return;
           if(document.visibilityState==='visible')refresh();
         },15000);
         poll.textContent='Pause 15s refresh';
@@ -219,6 +234,7 @@ export function renderEvidencePage(route){
     });
     toolbar.append(poll);
   }
+  c4StyleCoreEvidencePage(route, root, toolbar);
   root.append(toolbar,content);
   let requestId=0;
   async function refresh(){
