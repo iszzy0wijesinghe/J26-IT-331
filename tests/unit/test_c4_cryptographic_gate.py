@@ -253,3 +253,80 @@ def test_signed_packet_wrong_registry_zone_rejected() -> None:
     assert not result.mandatory_security_pass
     assert result.routing_outcome is C4RoutingOutcome.REJECT
     assert check_status(result, CheckName.IDENTITY) is CheckStatus.FAIL
+
+
+def test_historical_gap_requires_bound_recovery_protocol() -> None:
+    """A time-range context alone must not bypass replay protection."""
+
+    *_, gate, sim = make_gate(max_age_seconds=60)
+
+    observed = NOW - timedelta(hours=1)
+
+    historical = raw(
+        sim,
+        observed_at=observed,
+        sequence_no=3,
+        packet_id="REC-GAP-3",
+    )
+
+    latest = raw(
+        sim,
+        observed_at=NOW,
+        sequence_no=5,
+        packet_id="LIVE-5",
+    )
+
+    accepted = gate.evaluate(latest, at_time=NOW)
+
+    assert accepted.mandatory_security_pass
+
+    state_before = gate.replay_guard.export_state()
+
+    without_context = gate.evaluate(
+        historical,
+        at_time=NOW,
+    )
+
+    assert not without_context.mandatory_security_pass
+    assert "STALE_PACKET" in without_context.reason_codes
+
+    context = RecoveryContext(
+        recovery_request_id="REC-GAP-001",
+        device_id="DEV-1",
+        observed_not_before=observed - timedelta(minutes=1),
+        observed_not_after=observed + timedelta(minutes=1),
+        issued_at=NOW - timedelta(minutes=5),
+    )
+
+    with_context = gate.evaluate(
+        historical,
+        expected_device_id="DEV-1",
+        expected_zone="Z01",
+        at_time=NOW,
+        recovery_context=context,
+    )
+
+    assert check_status(
+        with_context, CheckName.FRESHNESS
+    ) is CheckStatus.PASS
+
+    assert check_status(
+        with_context, CheckName.REPLAY
+    ) is CheckStatus.FAIL
+
+    assert not with_context.mandatory_security_pass
+    assert "REPLAY_SEQUENCE_REUSE" in with_context.reason_codes
+
+    assert gate.replay_guard.export_state() == state_before
+
+    next_packet = raw(
+        sim,
+        observed_at=NOW,
+        sequence_no=6,
+        packet_id="LIVE-6",
+    )
+
+    assert gate.evaluate(
+        next_packet, at_time=NOW
+    ).mandatory_security_pass
+
