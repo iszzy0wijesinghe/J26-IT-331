@@ -1,5 +1,5 @@
 {
-    "policy_version": "1.0.0",
+    "policy_version": "1.0.1",
     "lookback_seconds": 7776000,
     "minimum_samples": 100,
     "minimum_history_seconds": 604800,
@@ -12,5 +12,7 @@
         0.95,
         0.99
     ],
-    "allowed_recovery_provenance": []
+    "allowed_recovery_provenance": [
+        "DIRECT"
+    ]
 }

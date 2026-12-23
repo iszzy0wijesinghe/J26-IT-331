@@ -1,0 +1,14 @@
+{
+    "policy_version": "1.0.0",
+    "training_fraction": 0.60,
+    "validation_fraction": 0.20,
+    "test_fraction": 0.20,
+    "embargo_seconds": 86400,
+    "minimum_training_examples": 100,
+    "minimum_validation_examples": 20,
+    "minimum_test_examples": 20,
+    "minimum_training_positive_incidents": 3,
+    "minimum_validation_positive_incidents": 2,
+    "minimum_test_positive_incidents": 2,
+    "minimum_non_event_evidence_records_per_partition": 2
+}

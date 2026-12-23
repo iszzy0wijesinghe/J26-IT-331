@@ -1,0 +1,30 @@
+{
+    "config_version": "1.0.0",
+    "catalog_id": "geonex-landslide-outcomes",
+    "source_name": null,
+    "target_source_origin": null,
+    "encoding": "utf-8-sig",
+    "delimiter": ",",
+    "column_mapping": {
+        "record_id": "record_id",
+        "incident_id": "incident_id",
+        "external_zone_id": "external_zone_id",
+        "outcome_type": "outcome_type",
+        "start_at": "start_at",
+        "end_at": "end_at",
+        "verified_at": "verified_at",
+        "available_at": "available_at",
+        "verification_status": "verification_status",
+        "source_reference": "source_reference",
+        "verification_reference": "verification_reference",
+        "coverage_scope": "coverage_scope"
+    },
+    "outcome_mapping": {
+        "LANDSLIDE_EVENT": "LANDSLIDE_EVENT",
+        "NO_EVENT_COVERAGE": "NO_EVENT_COVERAGE"
+    },
+    "verified_status_values": [
+        "VERIFIED"
+    ],
+    "zone_mapping": {}
+}
