@@ -1,0 +1,21 @@
+{
+    "ml_version": "landslide-ml-1.0.0",
+    "random_state": 42,
+    "candidate_models": [
+        "logistic_regression",
+        "random_forest",
+        "hist_gradient_boosting"
+    ],
+    "minimum_brier_improvement_percent": 1.0,
+    "minimum_average_precision_lift": 0.0,
+    "logistic_regression_c": 1.0,
+    "logistic_regression_max_iterations": 1000,
+    "random_forest_estimators": 100,
+    "random_forest_max_depth": 8,
+    "random_forest_min_samples_leaf": 5,
+    "random_forest_jobs": 2,
+    "gradient_boosting_iterations": 100,
+    "gradient_boosting_learning_rate": 0.05,
+    "gradient_boosting_max_leaf_nodes": 15,
+    "gradient_boosting_min_samples_leaf": 20
+}

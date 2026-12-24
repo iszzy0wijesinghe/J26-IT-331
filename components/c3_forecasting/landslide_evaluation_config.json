@@ -1,0 +1,12 @@
+{
+    "evaluation_version": "landslide-evaluation-policy-1.0.0",
+    "minimum_test_examples": 30,
+    "minimum_test_examples_per_class": 5,
+    "minimum_brier_improvement_percent": 1.0,
+    "minimum_average_precision_lift": 0.0,
+    "minimum_calibration_examples": 50,
+    "minimum_calibration_examples_per_class": 10,
+    "calibration_probability_clip": 0.000001,
+    "calibration_max_iterations": 1000,
+    "random_state": 42
+}
