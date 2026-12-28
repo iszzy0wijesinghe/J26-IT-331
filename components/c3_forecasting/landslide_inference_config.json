@@ -1,0 +1,6 @@
+{
+    "policy_version": "landslide-live-inference-policy-1.0.0",
+    "timezone": "Asia/Colombo",
+    "maximum_snapshot_age_seconds": 3600,
+    "minimum_available_feature_fraction": 0.8
+}
