@@ -1,0 +1,5 @@
+{
+    "policy_version": "1.0.0",
+    "timezone": "Asia/Colombo",
+    "maximum_forecast_age_seconds": 3600
+}
