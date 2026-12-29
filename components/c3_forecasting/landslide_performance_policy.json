@@ -1,0 +1,11 @@
+{
+    "policy_version": "landslide-performance-policy-1.0.0",
+    "minimum_scored_examples": 30,
+    "minimum_positive_examples": 5,
+    "minimum_negative_examples": 5,
+    "minimum_unique_incidents": 5,
+    "minimum_unique_outcome_records": 10,
+    "minimum_scoring_coverage": 0.9,
+    "maximum_candidate_brier_score": 0.25,
+    "maximum_calibration_degradation": 0.02
+}
