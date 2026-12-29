@@ -553,12 +553,12 @@ def build_landslide_inference_report(
     if allowed_group_ids is not None:
         known_group_ids = {group["group_id"] for group in evaluated_groups}
 
-    if not allowed_group_ids.issubset(known_group_ids):
-        raise ValueError("Requested landslide model group is unknown")
+        if not allowed_group_ids.issubset(known_group_ids):
+            raise ValueError("Requested landslide model group is unknown")
 
-    evaluated_groups = [
-        group for group in evaluated_groups if group["group_id"] in allowed_group_ids
-    ]
+        evaluated_groups = [
+            group for group in evaluated_groups if group["group_id"] in allowed_group_ids
+        ]
 
     training_groups = {
         group["group_id"]: group
