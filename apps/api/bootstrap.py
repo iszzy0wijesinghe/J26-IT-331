@@ -196,6 +196,43 @@ def evidence_page(
         raise HTTPException(status_code=503, detail="Local evidence store unavailable or migration missing") from None
 
 
+# C4 monitoring preview: mount the component router read-only, behind the
+# same loopback + GEONEX_UI_PREVIEW_ENABLED gate as every other preview
+# route. The authorize callback re-checks the preview gate per request and
+# grants only local read scopes — no production auth is implied. This is a
+# Core-owned file; the mount is dev-preview only and needs Core review.
+if os.getenv("GEONEX_OBSERVABILITY_DB_ENABLED", "").strip() == "1":
+    from components.c4_trust.monitoring_api import (
+        MonitoringAccess,
+        build_c4_monitoring_router,
+    )
+    from shared.enums import SourceOrigin
+
+    _preview_monitoring_engine = create_database_engine()
+    _preview_monitoring_factory = create_session_factory(
+        _preview_monitoring_engine
+    )
+
+    def _preview_c4_authorize(request: Request) -> MonitoringAccess:
+        _require_preview(request)
+        return MonitoringAccess(
+            allowed_origins=frozenset({
+                SourceOrigin.SIMULATED,
+                SourceOrigin.SYNTHETIC,
+                SourceOrigin.PHYSICAL_DEMO,
+                SourceOrigin.EXTERNAL,
+            }),
+            allow_all_zones=True,
+        )
+
+    app.include_router(
+        build_c4_monitoring_router(
+            session_factory=_preview_monitoring_factory,
+            authorize=_preview_c4_authorize,
+        )
+    )
+
+
 @app.get("/")
 def index(request: Request):
     _require_preview(request)
