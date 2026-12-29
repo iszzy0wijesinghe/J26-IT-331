@@ -58,3 +58,27 @@ behavioral ML output cannot change it (`test_c4_service`,
   currently host-side in `components/c4_trust/`.
 - RSSI/SNR/path features: schema supports optional fields; no live
   radio metadata source yet.
+
+## Addendum — Steps 21–27 attack surface (GNXRCPT1, GNXOBX01, GNXLR01, forwarder, promotion)
+
+| # | Threat | Asset | Adversary capability | Attack path | Observable evidence | Deterministic protection | ML-relevant evidence | Expected response | Limitations |
+|---|--------|-------|---------------------|-------------|--------------------|--------------------------|---------------------|-------------------|-------------|
+| T18 | Receipt forgery / wrong-key receipt | delivery integrity | inject a fake GNXRCPT1 downlink claiming ACCEPT | radio downlink or compromised gateway | signature under untrusted key_id / bad ECDSA | `c4_receipt_auth_verify` against provisioned trusted-key set only; unknown/revoked/expired key rejected | n/a | frame dropped, outbox retries | device trusts only enrolled gateway keys; key compromise is T17/platform |
+| T19 | Receipt replay / cross-packet confusion | delivery integrity | replay an old valid receipt for a different packet | resend captured GNXRCPT1 | `wire_sha256` binds receipt to exact transmitted bytes; packet_id+attempt correlation via in-flight outbox head | mismatch -> receipt rejected, attempt stays in-flight | n/a | retry until expiry | receipts are single-disposition; backend re-issues per staging_id |
+| T20 | Outbox snapshot tampering (GNXOBX01) | queue integrity | flash a corrupted/forged snapshot to resurrect or drop packets | modify NVS/blob store | magic/version/geometry checks + fail-closed CORRUPT/MISMATCH | `c4_outbox_load` refuses partial restore; queue starts empty | n/a | degraded to empty queue, packets re-sign on resubmit | snapshot is integrity-checked but NOT encrypted — confidentiality of queued telemetry in flash is a documented gap |
+| T21 | GNXLR01 fragment attacks | link integrity | inject fragments: bad CRC, wrong geometry, cross-message mixing, slot exhaustion | radio uplink/downlink | per-frame CRC-32, declared-geometry checks, (message_id,direction) slot binding, distinct-index bitmap | `c4_lora` rejects BAD_FRAME/DUPLICATE/TOO_LARGE/BUSY; incomplete never delivered | n/a | fragments dropped; upper-layer retransmission | no link-layer ACK; radio driver absence means airtime/rate limits unenforced until hardware lands |
+| T22 | Gateway forwarder abuse | backend capacity | flood staging endpoint via many radio addresses or mutated bytes | repeated forward() calls | per-(address,sha256) dedup, `max_pending` bound, backend rate limiter + capacity guard | REJECTED before POST when table full; backend 429/503 surfaced | n/a | drop + device outbox retry | gateway credential scope is binding-level, not per-device — a compromised gateway can stage for its whole binding (documented) |
+| T23 | Model promotion tampering | trust engine | swap champion artifact or widen origin scope | replace model files / edit metadata | pinned bundle sha256 + `production_approved` flag + dataset-audit origin ⊆ deployment allowlist | `load_operational_runtime_model` fails closed on any mismatch | n/a | worker refuses to start / record fails closed | promotion is an operator act; no HSM/root-of-trust for the pin yet |
+| T24 | Provisioning channel interception | device identity | MITM device enrollment (CSR/cert issuance) | intercept provisioning session | provisioning runs over the trusted channel defined by Core; pin check (`expected_sha256`) binds restored cert | `c4_provision_restore` fails closed on pin/key mismatch | n/a | node idles unprovisioned | physical provisioning channel (UART/SECURE-BOOT) is hardware-pending |
+
+## Addendum validation
+
+- GNXLR01 adversarial cases: `shape` (same message_id + conflicting
+  geometry rejected, original partial survives), `busy` (slot
+  exhaustion fails closed), plus existing loss/reorder/corrupt/oversize.
+- Forwarder adversarial cases: `test_pending_table_flood_fails_closed`,
+  `test_dedup_is_scoped_per_radio_address`.
+- Receipt/operational-model adversarial coverage lives in
+  `test_c4_receipt_interop.py`, `test_c4_gateway_receipt.py`,
+  `test_c4_operational_model.py` (tampered metadata, fingerprint
+  mismatch, allowlist violations).

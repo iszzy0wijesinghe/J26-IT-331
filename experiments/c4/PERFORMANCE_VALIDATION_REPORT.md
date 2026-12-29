@@ -54,3 +54,47 @@ signing cost on ESP32, which is unmeasured (hardware pending).
   concurrency semantics require the approved Postgres store.
 - Publication failure propagates (H17) — no silent ACCEPT without
   evidence.
+
+---
+
+## Addendum — Steps 21–30 components (2026-12-20 update)
+
+Re-run: `.venv/Scripts/python.exe experiments/c4/run_performance.py 300`
+(N=300, same host). Stage means consistent with the 500-packet baseline
+(assess_total mean 1.37 ms vs 1.34 ms; p95 2.37 ms vs 2.78 ms — within
+run-to-run noise).
+
+### New-component measurements
+
+| Component | Measurement | Result |
+|---|---|---|
+| Champion model inference (research_run_v3, vector_size=25) | `benchmark_inference`, 600 calls | mean **0.0064 ms**, p95 0.0066 ms, max 0.0167 ms |
+| GNXRCPT1 receipt size | wire format estimate | ~460 B -> 3 GNXLR01 fragments |
+| GNXLR01 16 KiB envelope | `run_link_budget.py` | 82 fragments, ~6.9 s estimated airtime (SF7/BW125 ESTIMATE) |
+| ESP32 app image (`geonex_c4_node.bin`) | ESP-IDF 5.5.7 build | **361,952 B** app (partition 1 MiB, ~65% free); bootloader 26,112 B |
+| ESP32 DRAM static (`dram0_0_seg`) | map file | data 10.3 KB + bss 33.4 KB = ~43.7 KB of 180.7 KB (~24%) |
+| ESP32 IRAM (`iram0_0_seg`) | map file | .text ~52 KB of 128 KB |
+| Snapshot scratch | runtime heap | 140 KiB heap-allocated at boot (off the static DRAM segment) |
+| GNXLR01 reassembly | host test | 256-fragment/16 KiB roundtrip passes; per-frame CRC + geometry checks |
+
+### Interpretation
+
+- Backend assessment throughput is unchanged (~730 pkt/s mean); the
+  receipt issuance path adds one ECDSA sign + one store write per
+  terminal packet — same order as the gate's verify cost.
+- Model inference is negligible (µs-scale); the behavioral layer is not
+  a throughput constraint.
+- Link budget: worst-case 16 KiB envelope needs 82 fragments / ~7 s
+  airtime — acceptable for exception-path telemetry, wasteful for
+  routine packets; typical 1–2 KiB envelopes need 6–11 fragments /
+  ~0.5–0.9 s. Duty-cycle policy must live in the radio driver (pending).
+- ESP32 image fits comfortably; DRAM headroom ~137 KB static + heap.
+  Signing/verify cycle times on-target are NOT measured — hardware
+  pending (`HARDWARE_VALIDATION_REPORT.md`).
+
+### Still unmeasured (honest gaps)
+
+ESP32 ECDSA/SHA-256 cycle time and energy, real LoRa airtime/range,
+Postgres worker throughput under concurrency, gateway appliance
+resources, duty-cycle/regulatory compliance. All require hardware or a
+deployed backend.

@@ -1,6 +1,6 @@
 # C4 — Implementation Status
 
-> Current status: see the latest development checkpoint dated 2026-12-21 below. Earlier sections are retained as historical implementation evidence.
+> Current status: see the "Security & hardware-integration checkpoint (Steps 21–30)" at the end of this file for the latest state. Earlier sections are retained as historical implementation evidence.
 
 
 **Date:** 2026-12-19 · **Branch:** `C4_V2` · **Test baseline:** 344 passed
@@ -181,3 +181,41 @@ remain unverified or dependent on team coordination.
 
 Earlier dated inspection results in this document are historical
 snapshots and must not be interpreted as the current C4 inventory.
+
+## Security & hardware-integration checkpoint (Steps 21–30)
+
+**Scope:** authenticated gateway receipts, receipt-key lifecycle,
+durable outbox recovery, ESP32 node application, GNXLR01 LoRa link
+adapter, gateway-to-backend forwarder, operational model promotion
+path, inter-component seam tests, threat-model addendum, performance
+addendum, operations runbook.
+
+### Completed and tested
+
+| Area | Evidence |
+|---|---|
+| GNXRCPT1 signed gateway receipts (backend issue + firmware verify + interop) | `gateway_receipt.py`, `postgres_receipt.py`, `c4_receipt.*`, `test_c4_receipt_interop.py`, `RECEIPT.md` |
+| Receipt issuer key lifecycle (rotation overlap, validity windows, revocation) | `ReceiptTrustStore`, `KEY_LIFECYCLE.md`, `C4_RECEIPT_MAX_TRUSTED_KEYS` |
+| Durable outbox persistence (GNXOBX01 snapshot, fail-closed restore) | `c4_outbox_persist.*`, `OUTBOX.md`, `test_c4_firmware_outbox_persist.py` |
+| ESP32 node application (`c4_node` orchestration + `idf_node` example) | `c4_node.*`, `NODE.md`, ESP-IDF build `geonex_c4_node.bin` 361,952 B |
+| GNXLR01 LoRa framing/fragmentation/reassembly (software adapter) | `c4_lora.*`, `LORA.md`, `test_c4_firmware_lora.py` (9 cases) |
+| Gateway-to-backend forwarder (opaque relay, dedup, pending bounds) | `gateway_forwarder.py`, `GATEWAY.md`, `test_c4_gateway_forwarder.py` |
+| Operational model promotion (triple-gated loader + origin allowlist worker) | `runtime_model.load_operational_runtime_model`, `operational_worker.py`, `test_c4_operational_model.py` |
+| Inter-component seam: device signature -> worker -> receipt -> forwarder -> verify | `test_c4_receipt_pipeline.py` (5 tests) |
+| Threat model addendum T18–T24 + adversarial cases | `experiments/c4/C4_THREAT_MODEL.md` addendum, lora `shape`/`busy` cases |
+| Performance/resource addendum (model inference, link budget, firmware sizes) | `PERFORMANCE_VALIDATION_REPORT.md` addendum, `run_link_budget.py` |
+| Operations runbook (startup order, promotion, keys, provisioning, recovery) | `components/c4_trust/OPERATIONS.md` |
+
+### Honestly pending (not claimed)
+
+- Physical LoRa radio driver, gateway appliance firmware, over-the-air
+  evidence — `firmware/main_gateway` remains a placeholder.
+- Production-approved champion model: all datasets are SIMULATED/
+  SYNTHETIC; the promotion path exists but no real-data model is
+  enrolled.
+- Live Postgres end-to-end run of the full chain (unit seams tested;
+  integration suite covers the worker path).
+- C1 consumer implementation (contract `c1_handoff.py` ready; C1
+  package is empty).
+- ESP32 on-target crypto timing/energy; duty-cycle/regulatory policy.
+- Production deployment itself (Core-owned).
