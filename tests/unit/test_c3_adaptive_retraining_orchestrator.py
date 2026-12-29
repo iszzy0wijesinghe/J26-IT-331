@@ -946,3 +946,84 @@ def test_no_automatic_operational_approval(
         "production_approval",
     ):
         assert not report[field]
+
+
+def test_actual_environmental_pipeline_empty_dataset(tmp_path):
+    """Verify the real environmental configuration integration."""
+
+    from components.c3_forecasting.environmental_ml_config import (
+        load_environmental_ml_config,
+    )
+    from components.c3_forecasting.operational_dataset_builder import (
+        OperationalDatasetConfig,
+        build_operational_dataset,
+    )
+    from components.c3_forecasting.operational_dataset_splitter import (
+        build_operational_dataset_split,
+    )
+    from components.c3_forecasting.sensor_registry import (
+        SensorRegistry,
+    )
+    from shared.enums.domain import SourceOrigin
+
+    start = datetime(
+        2025,
+        1,
+        1,
+        tzinfo=UTC,
+    )
+
+    dataset_config = OperationalDatasetConfig(
+        source_origin=SourceOrigin.SYNTHETIC,
+        start_time=start,
+        end_time=start + timedelta(hours=6),
+        label_cutoff=start + timedelta(hours=7),
+        origin_stride_seconds=1800,
+        horizons_seconds=(1800, 3600),
+    )
+
+    dataset = build_operational_dataset(
+        records=[],
+        registry=SensorRegistry(),
+        config=dataset_config,
+    )
+
+    split = build_operational_dataset_split(
+        dataset=dataset,
+    )
+
+    ml_configuration = load_environmental_ml_config()
+
+    result = adaptive.run_adaptive_retraining(
+        kind=adaptive.ENVIRONMENTAL,
+        dataset=dataset,
+        split=split,
+        source_origin="SYNTHETIC",
+        policy=policy(),
+        history_path=(tmp_path / "environmental_history.sqlite3"),
+        output_root=(tmp_path / "environmental_models"),
+        execute_development=False,
+        ml_config=ml_configuration,
+    )
+
+    assert result["kind"] == (adaptive.ENVIRONMENTAL)
+
+    assert result["source_origin"] == ("SYNTHETIC")
+
+    assert result["status"] == ("NO_ELIGIBLE_TRAINING_GROUPS")
+
+    assert result["eligible_training_group_count"] == 0
+
+    assert result["development_example_count"] == 0
+
+    assert len(result["configuration_sha256"]) == 64
+
+    assert len(result["development_fingerprint"]) == 64
+
+    assert not result["models_trained"]
+
+    assert not result["production_approval"]
+
+    assert not (tmp_path / "environmental_history.sqlite3").exists()
+
+    assert not (tmp_path / "environmental_models").exists()

@@ -531,7 +531,7 @@ def prepare_evidence(
         {
             "orchestrator_version": ORCHESTRATOR_VERSION,
             "training_version": training_version,
-            "ml_configuration": ml_config.model_dump(mode="json"),
+            "ml_configuration": json.loads(ml_config.model_dump_json()),
             "split_policy": split_policy,
         }
     )
