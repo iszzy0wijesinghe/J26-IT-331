@@ -1,0 +1,6 @@
+{
+    "policy_version": "1.0.0",
+    "maximum_snapshot_age_seconds": 3600,
+    "minimum_remaining_lead_seconds": 60,
+    "include_challenger_forecasts": true
+}

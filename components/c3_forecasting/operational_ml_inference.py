@@ -538,6 +538,7 @@ def build_operational_inference_report(
     registry_directory: str | Path = (DEFAULT_REGISTRY_DIRECTORY),
     requested_horizon_seconds: int | None = None,
     trust_local_models: bool = False,
+    allowed_model_ids: set[str] | None = None,
 ) -> dict:
     """Discover, verify and execute compatible local candidates."""
 
@@ -553,6 +554,13 @@ def build_operational_inference_report(
     registry_directory = Path(registry_directory)
 
     manifests, rejected = discover_manifests(registry_directory)
+
+    if allowed_model_ids is not None:
+        manifests = [
+            (directory, manifest)
+            for directory, manifest in manifests
+            if manifest.model_id in allowed_model_ids
+        ]
 
     results = []
 
