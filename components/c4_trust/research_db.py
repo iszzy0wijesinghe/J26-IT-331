@@ -7,7 +7,49 @@ from database.evidence_models import ComponentEvidenceRecord
 from shared.config.settings import get_settings
 
 SCHEMA = "c4_research_local"
-SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION = "1.1"
+
+C1_DELIVERY_RECEIPTS_DDL = """
+    CREATE TABLE c4_c1_delivery_receipts (
+        observation_id TEXT PRIMARY KEY
+            REFERENCES c4_accepted_telemetry(observation_id),
+        c4_assessment_id TEXT NOT NULL,
+        processing_reference TEXT NOT NULL,
+        acknowledged_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+"""
+
+C1_DELIVERY_DEFERRALS_DDL = """
+    CREATE TABLE IF NOT EXISTS c4_c1_delivery_deferrals (
+        observation_id TEXT PRIMARY KEY
+            REFERENCES c4_accepted_telemetry(observation_id),
+        attempts INTEGER NOT NULL DEFAULT 0,
+        deferred_until TIMESTAMPTZ,
+        last_error TEXT,
+        status TEXT NOT NULL DEFAULT 'DEFERRED'
+            CHECK (status IN ('DEFERRED', 'DEAD_LETTER')),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+"""
+
+C1_DELIVERY_DEFERRALS_INDEX_DDL = """
+    CREATE INDEX IF NOT EXISTS ix_c4_c1_deferrals_due
+        ON c4_c1_delivery_deferrals(status, deferred_until)
+"""
+
+# Ordered, versioned migrations. Each entry applies only when its
+# version is newer than the recorded schema_version. All DDL uses
+# IF NOT EXISTS so re-application is idempotent.
+SCHEMA_MIGRATIONS = (
+    (
+        "1.1",
+        (
+            C1_DELIVERY_DEFERRALS_DDL,
+            C1_DELIVERY_DEFERRALS_INDEX_DDL,
+        ),
+    ),
+)
 
 
 RESEARCH_TABLE_DDL = (
@@ -158,12 +200,34 @@ def require_local_engine(engine: Engine) -> None:
         raise RuntimeError("Local PostgreSQL database required")
 
 
-def verify_research_schema(connection: Connection) -> None:
+def _validate_schema_name(schema: str) -> None:
+    if not schema or not all(
+        c.isalnum() or c == "_" for c in schema
+    ) or schema[0].isdigit():
+        raise ValueError("Invalid research schema name")
+
+
+def _schema_version_key(version: str) -> tuple[int, ...]:
+    try:
+        return tuple(int(part) for part in version.split("."))
+    except ValueError as exc:
+        raise RuntimeError(
+            f"Unrecognized research schema version: {version}"
+        ) from exc
+
+
+def verify_research_schema(
+    connection: Connection,
+    *,
+    schema: str = SCHEMA,
+) -> None:
+    _validate_schema_name(schema)
+
     current = connection.execute(
         text("SELECT current_schema()")
     ).scalar_one()
 
-    if current != SCHEMA:
+    if current != schema:
         raise RuntimeError("Incorrect C4 research schema")
 
     for table in REQUIRED_TABLES:
@@ -174,7 +238,7 @@ def verify_research_schema(connection: Connection) -> None:
             """),
             {
                 "name": table,
-                "qualified": f"{SCHEMA}.{table}",
+                "qualified": f"{schema}.{table}",
             },
         ).scalar_one()
 
@@ -195,21 +259,26 @@ def verify_research_schema(connection: Connection) -> None:
         raise RuntimeError("Incorrect research schema version")
 
 
-def initialize_research_schema(engine: Engine) -> None:
+def initialize_research_schema(
+    engine: Engine,
+    *,
+    schema: str = SCHEMA,
+) -> None:
     require_local_engine(engine)
+    _validate_schema_name(schema)
 
     with engine.begin() as connection:
-        if inspect(connection).has_schema(SCHEMA):
+        if inspect(connection).has_schema(schema):
             raise RuntimeError(
                 "Research schema already exists. No overwrite performed."
             )
 
         connection.exec_driver_sql(
-            'CREATE SCHEMA "c4_research_local"'
+            f'CREATE SCHEMA "{schema}"'
         )
 
         connection.exec_driver_sql(
-            'SET LOCAL search_path TO "c4_research_local", pg_catalog'
+            f'SET LOCAL search_path TO "{schema}", pg_catalog'
         )
 
         for ddl in RESEARCH_TABLE_DDL:
@@ -222,34 +291,9 @@ def initialize_research_schema(engine: Engine) -> None:
 
         connection.execute(CreateTable(evidence_table))
 
-        connection.execute(text("""
-            CREATE TABLE c4_c1_delivery_receipts (
-                observation_id TEXT PRIMARY KEY
-                    REFERENCES c4_accepted_telemetry(observation_id),
-                c4_assessment_id TEXT NOT NULL,
-                processing_reference TEXT NOT NULL,
-                acknowledged_at TIMESTAMPTZ NOT NULL DEFAULT now()
-            )
-        """))
-
-        connection.execute(text("""
-            CREATE TABLE c4_c1_delivery_deferrals (
-                observation_id TEXT PRIMARY KEY
-                    REFERENCES c4_accepted_telemetry(observation_id),
-                attempts INTEGER NOT NULL DEFAULT 0,
-                deferred_until TIMESTAMPTZ,
-                last_error TEXT,
-                status TEXT NOT NULL DEFAULT 'DEFERRED'
-                    CHECK (status IN ('DEFERRED', 'DEAD_LETTER')),
-                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-                updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-            )
-        """))
-
-        connection.execute(text("""
-            CREATE INDEX ix_c4_c1_deferrals_due
-                ON c4_c1_delivery_deferrals(status, deferred_until)
-        """))
+        connection.execute(text(C1_DELIVERY_RECEIPTS_DDL))
+        connection.execute(text(C1_DELIVERY_DEFERRALS_DDL))
+        connection.execute(text(C1_DELIVERY_DEFERRALS_INDEX_DDL))
 
         connection.execute(text("""
             CREATE TABLE c4_research_schema_info (
@@ -270,16 +314,113 @@ def initialize_research_schema(engine: Engine) -> None:
             {"version": SCHEMA_VERSION},
         )
 
-        verify_research_schema(connection)
+        verify_research_schema(connection, schema=schema)
+
+
+def migrate_research_schema(
+    engine: Engine,
+    *,
+    schema: str = SCHEMA,
+) -> None:
+    """Apply pending versioned migrations to an existing research schema.
+
+    Runs in a single transaction: pending migration DDL, the
+    ``c4_research_schema_info`` version bump and the post-migration
+    verification commit or roll back together. Re-running is safe —
+    already-applied versions are skipped and all migration DDL is
+    idempotent (``IF NOT EXISTS``).
+    """
+    require_local_engine(engine)
+    _validate_schema_name(schema)
+
+    with engine.begin() as connection:
+        if not inspect(connection).has_schema(schema):
+            raise RuntimeError(
+                "Research schema does not exist. "
+                "Run initialize first."
+            )
+
+        connection.exec_driver_sql(
+            f'SET LOCAL search_path TO "{schema}", pg_catalog'
+        )
+
+        initialized = connection.execute(
+            text(
+                "SELECT to_regclass("
+                "'c4_research_schema_info') IS NOT NULL"
+            )
+        ).scalar_one()
+
+        if not initialized:
+            raise RuntimeError(
+                "Research schema is not initialized "
+                "(c4_research_schema_info missing)"
+            )
+
+        current_version = connection.execute(
+            text("""
+                SELECT schema_version
+                FROM c4_research_schema_info
+                WHERE purpose = 'SIMULATED_RESEARCH_ONLY'
+            """)
+        ).scalar_one()
+
+        current_key = _schema_version_key(current_version)
+
+        applied = []
+
+        for version, statements in SCHEMA_MIGRATIONS:
+            if _schema_version_key(version) <= current_key:
+                continue
+
+            for statement in statements:
+                connection.exec_driver_sql(statement)
+
+            connection.execute(
+                text("""
+                    UPDATE c4_research_schema_info
+                    SET schema_version = :version
+                    WHERE purpose = 'SIMULATED_RESEARCH_ONLY'
+                """),
+                {"version": version},
+            )
+
+            applied.append(version)
+            current_key = _schema_version_key(version)
+
+        verify_research_schema(connection, schema=schema)
+
+        print(
+            f"Schema {schema}: {current_version} -> "
+            f"{SCHEMA_VERSION}"
+            + (
+                f" (applied: {', '.join(applied)})"
+                if applied
+                else " (already up to date)"
+            )
+        )
 
 
 def main() -> None:
+    import sys
+
     engine = create_engine(get_settings().database_url)
 
     try:
-        initialize_research_schema(engine)
+        command = sys.argv[1] if len(sys.argv) > 1 else "init"
 
-        print("SUCCESS: C4 research schema initialized.")
+        if command == "migrate":
+            migrate_research_schema(engine)
+            print("SUCCESS: C4 research schema migrated.")
+        elif command == "init":
+            initialize_research_schema(engine)
+            print("SUCCESS: C4 research schema initialized.")
+        else:
+            raise SystemExit(
+                "Usage: python -m components.c4_trust.research_db "
+                "[init|migrate]"
+            )
+
         print(f"Schema: {SCHEMA}")
         print("Production approved: False")
         print("Shared public schema unchanged.")

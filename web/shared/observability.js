@@ -7,7 +7,7 @@ import {
 } from './c4/c4_security.js';
 
 export const EVIDENCE_ROUTES = new Set(['integrity','c1','c2','backup','correlations','golden','security','c4','security-alerts','rejections']);
-const filters = { window_hours: '168', source: 'PHYSICAL_DEMO', zone: '' };
+const filters = { window_hours: '168', source: 'SIMULATED', zone: '' };
 let selectedSensor = '';
 
 function h(tag, cls = '', ...children) {

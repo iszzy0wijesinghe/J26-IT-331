@@ -42,7 +42,7 @@ export const C4_EVIDENCE_PAGES = Object.freeze({
 
 export const C4_FILTER_DEFAULTS = Object.freeze({
   window_hours: '168',
-  source: 'PHYSICAL_DEMO',
+  source: 'SIMULATED',
   zone: '',
 });
 
