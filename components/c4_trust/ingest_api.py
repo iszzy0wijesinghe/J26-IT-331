@@ -14,6 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from components.c4_trust.gateway_receipt import ReceiptStore
 from components.c4_trust.inbox import InboxRecord
 from components.c4_trust.ingest_admission import SlidingWindowIngestLimiter
 from components.c4_trust.packet_envelope import MAX_ENVELOPE_BYTES
@@ -57,6 +58,7 @@ def build_c4_ingest_router(
     max_attempts: int = 3,
     rate_limiter: SlidingWindowIngestLimiter | None = None,
     capacity_guard: PostgresInboxCapacityGuard | None = None,
+    receipt_store: ReceiptStore | None = None,
 ) -> APIRouter:
     """Prepare the router for authenticated Core mounting."""
 
@@ -277,9 +279,35 @@ def build_c4_ingest_router(
                 detail="Staged packet not found",
             )
 
-        return {
+        payload: dict = {
             "schema_version": "1.0",
             **result,
         }
+
+        # GNXRCPT1 receipt is exposed only for durable terminal security
+        # dispositions (never for FAILED pre-assessment rows, which have
+        # no packet identity to bind). The gateway fetches it here and
+        # delivers the raw bytes to the device.
+        if (
+            receipt_store is not None
+            and result.get("status")
+            in ("ACCEPTED", "QUARANTINED", "REJECTED")
+        ):
+            try:
+                issued = receipt_store.get(staging_id)
+            except Exception:
+                issued = None
+            if issued is not None:
+                payload["receipt"] = {
+                    "format": "GNXRCPT1",
+                    "issuer_id": issued.issuer_id,
+                    "key_id": issued.key_id,
+                    "disposition": issued.disposition,
+                    "packet_id": issued.packet_id,
+                    "issued_at_ms": issued.issued_at_ms,
+                    "data_hex": issued.receipt.hex(),
+                }
+
+        return payload
 
     return router

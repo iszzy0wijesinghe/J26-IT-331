@@ -39,10 +39,17 @@ inside the same transaction as evidence.
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
+from components.c4_trust.gateway_receipt import (
+    GatewayReceiptIssuer,
+    IssuedReceipt,
+    ReceiptStore,
+    disposition_for_routing,
+)
 from components.c4_trust.inbox import (
     ClaimConflictError,
     InboxRecord,
@@ -83,6 +90,8 @@ class InboxWorker:
         worker_id: str = "c4-worker-1",
         lease_seconds: float = 60.0,
         replay_guard: ReplayGuard | None = None,
+        receipt_issuer: GatewayReceiptIssuer | None = None,
+        receipt_store: ReceiptStore | None = None,
     ) -> None:
         self._service = service
         self._store = store
@@ -90,6 +99,8 @@ class InboxWorker:
         self._downstream = downstream
         self._publisher = publisher
         self._replay = replay_guard
+        self._receipt_issuer = receipt_issuer
+        self._receipt_store = receipt_store
         self.worker_id = worker_id
         self.lease_seconds = lease_seconds
 
@@ -200,6 +211,13 @@ class InboxWorker:
             assessment_id=assessment.assessment_id,
             routing_outcome=assessment.routing_outcome.value,
         )
+        self._issue_receipt(
+            record,
+            packet_id=assessment.packet_id,
+            device_id=record.expected_device_id,
+            disposition=disposition_for_routing(assessment.routing_outcome),
+            now=now,
+        )
         return assessment
 
     def _handle_pre_assessment_failure(
@@ -225,6 +243,15 @@ class InboxWorker:
             error_code=type(exc.cause).__name__,
             error_detail=str(exc.cause)[:500],
         )
+        if status is InboxStatus.REJECTED:
+            # Receipt only after the REJECT decision is durable.
+            self._issue_receipt(
+                record,
+                packet_id=self._parse_packet_id(record),
+                device_id=record.expected_device_id,
+                disposition="REJECT",
+                now=now,
+            )
 
     def _handle_transient_failure(
         self, record: InboxRecord, exc: Exception, now: datetime
@@ -240,6 +267,63 @@ class InboxWorker:
             )
         else:
             self._store.requeue(record.staging_id, self.worker_id, now)
+
+    @staticmethod
+    def _parse_packet_id(record: InboxRecord) -> str | None:
+        try:
+            return parse_envelope(record.raw_envelope).packet_id
+        except PacketFormatError:
+            return None
+
+    def _issue_receipt(
+        self,
+        record: InboxRecord,
+        *,
+        packet_id: str | None,
+        device_id: str,
+        disposition: str,
+        now: datetime,
+    ) -> None:
+        """Issue and persist a signed GNXRCPT1 receipt for a durable
+        terminal decision.
+
+        Called only AFTER ``store.complete`` has durably recorded the
+        outcome, so a receipt can never assert a decision that was not
+        committed. Receipt issuance is derived data: failures here must
+        not roll back or mask the authoritative decision — the packet
+        simply remains without a receipt (the device keeps retrying and
+        backend idempotency handles duplicates).
+        """
+        if self._receipt_issuer is None or self._receipt_store is None:
+            return
+        if packet_id is None:
+            return  # unparseable envelope: no packet identity to bind
+        wire_sha256 = hashlib.sha256(record.raw_envelope).digest()
+        issued_at_ms = int(now.timestamp() * 1000)
+        issued = IssuedReceipt(
+            staging_id=record.staging_id,
+            packet_id=packet_id,
+            device_id=device_id,
+            wire_sha256=wire_sha256,
+            disposition=disposition,
+            receipt=self._receipt_issuer.issue(
+                device_id=device_id,
+                packet_id=packet_id,
+                receipt_id=record.staging_id,
+                wire_sha256=wire_sha256,
+                disposition=disposition,
+                issued_at_ms=issued_at_ms,
+            ),
+            issuer_id=self._receipt_issuer.issuer_id,
+            key_id=self._receipt_issuer.key_id,
+            issued_at_ms=issued_at_ms,
+        )
+        try:
+            self._receipt_store.save(issued)
+        except Exception:
+            # Derived-data failure: the durable decision stands; the
+            # receipt may be re-issued by operational recovery.
+            pass
 
     def _publish_binding_rejection(
         self, record: InboxRecord, exc: TelemetryAdapterError, now: datetime
