@@ -110,3 +110,6 @@ mobile/**/.idea/
 mobile/**/local.properties
 *.keystore
 *.jks
+
+# Mbed TLS PSA ITS storage artifacts from native firmware tests
+*.psa_its
