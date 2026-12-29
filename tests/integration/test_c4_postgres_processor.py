@@ -984,6 +984,20 @@ def monitoring_world(world):
             ) ON COMMIT PRESERVE ROWS
         """))
 
+        connection.execute(text("""
+            CREATE TEMP TABLE c4_c1_delivery_deferrals (
+                observation_id TEXT PRIMARY KEY
+                    REFERENCES c4_accepted_telemetry(observation_id),
+                attempts INTEGER NOT NULL DEFAULT 0,
+                deferred_until TIMESTAMPTZ,
+                last_error TEXT,
+                status TEXT NOT NULL DEFAULT 'DEFERRED'
+                    CHECK (status IN ('DEFERRED', 'DEAD_LETTER')),
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            ) ON COMMIT PRESERVE ROWS
+        """))
+
     return world
 
 
@@ -1601,6 +1615,20 @@ def full_http_world(ingest_api_client, world):
         """))
 
         connection.execute(text("""
+            CREATE TABLE c4_c1_delivery_deferrals (
+                observation_id TEXT PRIMARY KEY
+                    REFERENCES c4_accepted_telemetry(observation_id),
+                attempts INTEGER NOT NULL DEFAULT 0,
+                deferred_until TIMESTAMPTZ,
+                last_error TEXT,
+                status TEXT NOT NULL DEFAULT 'DEFERRED'
+                    CHECK (status IN ('DEFERRED', 'DEAD_LETTER')),
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            )
+        """))
+
+        connection.execute(text("""
             CREATE TABLE c1_test_results (
                 observation_id TEXT PRIMARY KEY,
                 packet_id TEXT NOT NULL,
@@ -1614,6 +1642,7 @@ def full_http_world(ingest_api_client, world):
             "c4_device_certificates",
             "c4_ingest_inbox",
             "c4_c1_delivery_receipts",
+            "c4_c1_delivery_deferrals",
             "c1_test_results",
         ):
             assert connection.execute(
@@ -1703,7 +1732,9 @@ def pipeline_monitor(client):
     return response.json()
 
 
-def pipeline_c1_worker(pipeline, staging_id, assessment_id, fail=False):
+def pipeline_c1_worker(
+    pipeline, staging_id, assessment_id, fail=False, **worker_kwargs
+):
     from components.c4_trust.c1_handoff import PostgresC1HandoffWorker
 
     connection = pipeline[0]
@@ -1749,6 +1780,7 @@ def pipeline_c1_worker(pipeline, staging_id, assessment_id, fail=False):
         lambda: Session(bind=connection),
         handler,
         source_origin=SourceOrigin.SIMULATED,
+        **worker_kwargs,
     )
 
 
@@ -1888,10 +1920,10 @@ def test_http_pipeline_c1_failure_and_retry(full_http_world):
         fail=True,
     )
 
-    with pytest.raises(RuntimeError, match="Controlled C1"):
-        failing.process_next()
+    # The failure is deferred, not raised: the callback's database
+    # write and receipt are rolled back while the deferral persists.
+    assert failing.process_next() is None
 
-    # The callback's database write and receipt must both roll back.
     with Session(bind=pipeline[0]) as session:
         assert session.execute(
             text("SELECT count(*) FROM c1_test_results")
@@ -1901,10 +1933,31 @@ def test_http_pipeline_c1_failure_and_retry(full_http_world):
             text("SELECT count(*) FROM c4_c1_delivery_receipts")
         ).scalar_one() == 0
 
+        deferral = session.execute(
+            text("""
+                SELECT attempts, status, last_error
+                FROM c4_c1_delivery_deferrals
+            """)
+        ).mappings().one()
+
+        assert deferral["attempts"] == 1
+        assert deferral["status"] == "DEFERRED"
+        assert "Controlled C1" in deferral["last_error"]
+
     pending = pipeline_monitor(client)
 
     assert pending["handover"]["accepted_observations"] == 1
     assert pending["handover"]["c1_pending"] == 1
+    assert pending["handover"]["c1_deferred"] == 1
+    assert pending["handover"]["c1_dead_lettered"] == 0
+
+    # Expire the deferral window so the packet is eligible again.
+    with Session(bind=pipeline[0]) as session:
+        session.execute(text("""
+            UPDATE c4_c1_delivery_deferrals
+            SET deferred_until = :past
+        """), {"past": datetime.now(UTC) - timedelta(seconds=1)})
+        session.commit()
 
     recovered = pipeline_c1_worker(
         pipeline,
@@ -1919,6 +1972,7 @@ def test_http_pipeline_c1_failure_and_retry(full_http_world):
 
     assert completed["handover"]["c1_acknowledged"] == 1
     assert completed["handover"]["c1_pending"] == 0
+    assert completed["handover"]["c1_deferred"] == 0
 
 
 

@@ -94,7 +94,46 @@ be reused indiscriminately for all measurements.
 - Return a non-empty processing reference only after the required
   C1 processing and evidence writes have been staged.
 - If processing fails, raise an exception.
-- The worker must be allowed to roll back and retry.
+
+### Deferral semantics (implemented)
+
+Processor failures no longer propagate to the caller or block the
+queue. For every failed candidate the worker:
+
+1. Rolls back the delivery work (processor writes + receipt insert)
+   via a SAVEPOINT, leaving the outer transaction intact.
+2. Upserts `c4_c1_delivery_deferrals` (attempts + 1,
+   `deferred_until = now + backoff`, `last_error`, status).
+3. Continues with the next eligible packet in the same call.
+
+Backoff is exponential: `min(max_backoff, base * multiplier**(n-1))`
+with defaults base=30s, multiplier=2, max=3600s, max_attempts=5
+(configurable on `PostgresC1HandoffWorker`). After `max_attempts`
+failures the row moves to `DEAD_LETTER` and is never selected again;
+the accepted telemetry record is preserved for operator review.
+`worker.requeue(observation_id)` returns a dead-lettered packet to
+the queue; `worker.list_deferrals()` exposes the table.
+
+Monitoring reports `handover.c1_deferred` and
+`handover.c1_dead_lettered` (unacknowledged packets only).
+
+Important for C1: **any** exception — including a missing retry pin
+or an unprocessable packet shape — is treated uniformly as a
+retryable failure. C4 cannot distinguish "temporarily blocked" from
+"permanently ineligible"; both get bounded retries then dead-letter.
+If C1 wants to acknowledge a packet without full processing (e.g.
+rainfall-only context), the processor should still return a
+processing reference describing what it did.
+
+### Retry pin
+
+There is no "retry pin" field in the C4 telemetry contract. Packet
+identity for idempotent delivery is `observation_id` (receipt PK),
+backed by `packet_id` (UNIQUE on accepted telemetry), `boot_id` and
+`sequence_no` on the packet itself. If C1 requires an additional pin,
+it is a contract change needing Core + C1 agreement — C4 will not
+invent one. Until then, treat a missing pin as an ordinary processor
+failure: it defers and eventually dead-letters instead of blocking.
 
 Existing delivery receipts prevent repeated consumption of
 acknowledged packet records.
@@ -125,8 +164,38 @@ The reconstructed packet currently uses schema version 1.0 and
 contract defaults for fields not retained in the accepted store.
 Transport and security metadata are not fully restored.
 
-If C1 needs additional fields, agree on an explicit shared
-projection contract with Core before changing persistence.
+#### Forwarded field status (verified against the contract)
+
+Packet identity — forwarded: `packet_id`, `device_id`, `zone_id`,
+`schema_version` ("1.0"), `message_type`, `source_origin`,
+`test_run_id`, `correlation_id`.
+
+Timing/sequence — forwarded: `observed_at`, `received_at`,
+`boot_id`, `sequence_no`.
+
+Measurements — forwarded verbatim: `sensor_instance_id`,
+`sensor_type`, `channel`, `raw_value`, `value`, `unit`,
+`calibration_version`. `sensor_type` is a free-form string, not an
+enum; observed values include `soil_moisture`, `temperature`,
+`tilt`, `rainfall`, `RAINGAUGE`. Rainfall-only and mixed packets are
+delivered complete — C4 performs no measurement filtering; C1 owns
+eligibility.
+
+Device health — forwarded: `battery_voltage`, `supply_current`,
+`restart_count`, `sensor_read_error`, `sd_status`, `extra_metrics`.
+
+Transport — **NOT forwarded**: `rssi_dbm`, `snr_db`, `retry_count`,
+`gateway_id`, `extra_metadata`. These exist upstream
+(`telemetry_adapter._map_transport`) but are dropped by
+`record_from_assessment` before storage.
+
+Security — **NOT forwarded**: `credential_id`,
+`integrity_present`, `freshness_counter`, `session_id`,
+`extra_metadata`. Populated upstream but not retained.
+
+If C1 needs transport/security fields, that is an additive
+projection change to `telemetry_data` (JSONB) requiring Core + C1
+agreement per component ownership — proposed, not yet implemented.
 
 ## 9. Automatically tested behavior
 
@@ -142,6 +211,13 @@ projection contract with Core before changing persistence.
 - Duplicate delivery prevention across worker recreation.
 - Refusal of inconsistent trust labels and model-unavailable
   assessments.
+- Rainfall-only packet delivery (context preserved).
+- Mixed rainfall/moisture/tilt packet delivery (all measurements).
+- Failed packet deferral without queue blocking.
+- Deferred-packet retry after backoff expiry.
+- Dead-letter after max attempts + operator requeue.
+- Deferral persistence across processing failures.
+- Concurrent-worker row-lock safety (SKIP LOCKED, two connections).
 
 The worker implements PostgreSQL row-locking safeguards.
 Independent multi-process concurrency and real C1 execution remain

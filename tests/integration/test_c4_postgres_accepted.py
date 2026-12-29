@@ -1,5 +1,6 @@
 """PostgreSQL accepted telemetry integration tests."""
 
+import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -214,6 +215,25 @@ def handoff_connection(pg_connection):
         """))
 
         pg_connection.execute(text("""
+            CREATE TEMP TABLE c4_c1_delivery_deferrals (
+                observation_id TEXT PRIMARY KEY
+                    REFERENCES c4_accepted_telemetry(observation_id),
+                attempts INTEGER NOT NULL DEFAULT 0,
+                deferred_until TIMESTAMPTZ,
+                last_error TEXT,
+                status TEXT NOT NULL DEFAULT 'DEFERRED'
+                    CHECK (status IN ('DEFERRED', 'DEAD_LETTER')),
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            ) ON COMMIT PRESERVE ROWS
+        """))
+
+        pg_connection.execute(text("""
+            CREATE INDEX ix_c4_c1_deferrals_due
+                ON pg_temp.c4_c1_delivery_deferrals(status, deferred_until)
+        """))
+
+        pg_connection.execute(text("""
             CREATE TEMP TABLE c1_test_results (
                 observation_id TEXT PRIMARY KEY,
                 packet_id TEXT NOT NULL
@@ -304,7 +324,19 @@ def test_c1_handoff_preserves_packet_and_provenance(
     assert handoff_counts(handoff_connection) == (1, 1)
 
 
-def test_c1_handoff_rolls_back_failed_processing(
+def deferral_rows(connection):
+    with Session(bind=connection) as session:
+        return session.execute(
+            text("""
+                SELECT observation_id, attempts, deferred_until,
+                       last_error, status
+                FROM c4_c1_delivery_deferrals
+                ORDER BY observation_id
+            """)
+        ).mappings().all()
+
+
+def test_c1_handoff_defers_failed_processing(
     handoff_connection,
 ):
     stage_for_c1(handoff_connection, make_packet())
@@ -318,18 +350,198 @@ def test_c1_handoff_rolls_back_failed_processing(
         broken_handler,
     )
 
-    with pytest.raises(RuntimeError, match="C1 processing failed"):
-        broken.process_next()
-
+    # The failure is recorded as a deferral instead of raising, and
+    # the C1-side partial write plus receipt are rolled back.
+    assert broken.process_next() is None
     assert handoff_counts(handoff_connection) == (0, 0)
 
-    successful = handoff_worker(handoff_connection)
+    deferrals = deferral_rows(handoff_connection)
 
-    assert successful.process_next() is not None
+    assert len(deferrals) == 1
+    assert deferrals[0]["attempts"] == 1
+    assert deferrals[0]["status"] == "DEFERRED"
+    assert deferrals[0]["deferred_until"] is not None
+    assert "C1 processing failed" in deferrals[0]["last_error"]
+
+    # The packet is still inside its deferral window: not retried yet.
+    assert broken.process_next() is None
+    assert handoff_counts(handoff_connection) == (0, 0)
+
+
+def test_c1_handoff_retries_deferred_packet(
+    handoff_connection,
+):
+    stage_for_c1(handoff_connection, make_packet())
+
+    calls = {"count": 0}
+
+    def flaky_handler(session, item):
+        calls["count"] += 1
+
+        if calls["count"] == 1:
+            write_c1_result(session, item)
+            raise RuntimeError("transient C1 failure")
+
+        return write_c1_result(session, item)
+
+    worker = handoff_worker(handoff_connection, flaky_handler)
+
+    assert worker.process_next() is None
+    assert handoff_counts(handoff_connection) == (0, 0)
+
+    deferrals = deferral_rows(handoff_connection)
+
+    assert len(deferrals) == 1
+    assert deferrals[0]["attempts"] == 1
+    assert deferrals[0]["status"] == "DEFERRED"
+
+    # Still inside the deferral window: skipped, not retried.
+    assert worker.process_next() is None
+    assert calls["count"] == 1
+    assert handoff_counts(handoff_connection) == (0, 0)
+
+    # Move deferred_until into the past -> eligible again.
+    with handoff_connection.begin():
+        handoff_connection.execute(text("""
+            UPDATE pg_temp.c4_c1_delivery_deferrals
+            SET deferred_until = :past
+        """), {"past": NOW - timedelta(seconds=1)})
+
+    receipt = worker.process_next()
+
+    assert receipt is not None
+    assert receipt.packet_id == "PKT-1"
+    assert calls["count"] == 2
+    assert handoff_counts(handoff_connection) == (1, 1)
+
+    # Successful delivery prevents redelivery; the deferral row
+    # remains as history only.
+    assert worker.process_next() is None
     assert handoff_counts(handoff_connection) == (1, 1)
 
 
-def test_c1_handoff_requires_processing_reference(
+def test_c1_handoff_deferral_does_not_block_queue(
+    handoff_connection,
+):
+    """A failing oldest packet must not starve later eligible packets."""
+    first = make_packet()
+
+    second = first.model_copy(update={
+        "packet_id": "PKT-2",
+        "received_at": NOW + timedelta(seconds=5),
+    })
+
+    stage_for_c1(handoff_connection, first)
+    stage_for_c1(handoff_connection, second)
+
+    delivered = []
+
+    def selective_handler(session, item):
+        if item.packet.packet_id == first.packet_id:
+            raise RuntimeError("C1 cannot process this packet yet")
+
+        delivered.append(item.packet.packet_id)
+        return write_c1_result(session, item)
+
+    worker = handoff_worker(handoff_connection, selective_handler)
+
+    # First call: packet 1 deferred, packet 2 delivered in same call.
+    receipt = worker.process_next()
+
+    assert receipt is not None
+    assert receipt.packet_id == second.packet_id
+    assert delivered == [second.packet_id]
+    assert handoff_counts(handoff_connection) == (1, 1)
+
+    deferrals = deferral_rows(handoff_connection)
+
+    assert len(deferrals) == 1
+    assert "cannot process" in deferrals[0]["last_error"]
+
+    # Packet 1 stays deferred; nothing else is pending.
+    assert worker.process_next() is None
+
+
+def test_c1_handoff_dead_letters_after_max_attempts(
+    handoff_connection,
+):
+    stage_for_c1(handoff_connection, make_packet())
+
+    def always_broken(session, item):
+        raise RuntimeError("permanent C1 failure")
+
+    worker = PostgresC1HandoffWorker(
+        lambda: Session(bind=handoff_connection),
+        always_broken,
+        source_origin=SourceOrigin.SIMULATED,
+        max_attempts=3,
+        base_backoff_seconds=0,
+    )
+
+    for _ in range(3):
+        assert worker.process_next() is None
+
+    deferrals = deferral_rows(handoff_connection)
+
+    assert len(deferrals) == 1
+    assert deferrals[0]["attempts"] == 3
+    assert deferrals[0]["status"] == "DEAD_LETTER"
+    assert deferrals[0]["deferred_until"] is None
+
+    # Dead-lettered packets are never selected again; the accepted
+    # telemetry record itself is preserved.
+    assert worker.process_next() is None
+    assert handoff_counts(handoff_connection) == (0, 0)
+
+    with Session(bind=handoff_connection) as session:
+        assert PostgresAcceptedTelemetryStore(
+            session
+        ).count() == 1
+
+    # Operator requeue returns the packet to the queue.
+    observation_id = deferrals[0]["observation_id"]
+
+    assert worker.requeue(observation_id) is True
+    assert worker.requeue(observation_id) is False
+
+    delivered = []
+
+    def recovered_handler(session, item):
+        delivered.append(item.packet.packet_id)
+        return write_c1_result(session, item)
+
+    recovered = handoff_worker(handoff_connection, recovered_handler)
+
+    assert recovered.process_next() is not None
+    assert delivered == ["PKT-1"]
+    assert handoff_counts(handoff_connection) == (1, 1)
+
+
+def test_c1_handoff_list_deferrals(handoff_connection):
+    stage_for_c1(handoff_connection, make_packet())
+
+    def broken(session, item):
+        raise RuntimeError("boom")
+
+    worker = PostgresC1HandoffWorker(
+        lambda: Session(bind=handoff_connection),
+        broken,
+        source_origin=SourceOrigin.SIMULATED,
+    )
+
+    worker.process_next()
+
+    all_deferrals = worker.list_deferrals()
+
+    assert len(all_deferrals) == 1
+    assert all_deferrals[0].status == "DEFERRED"
+    assert all_deferrals[0].attempts == 1
+    assert "boom" in all_deferrals[0].last_error
+
+    assert worker.list_deferrals(status="DEAD_LETTER") == []
+
+
+def test_c1_handoff_invalid_reference_is_deferred(
     handoff_connection,
 ):
     stage_for_c1(handoff_connection, make_packet())
@@ -338,15 +550,27 @@ def test_c1_handoff_requires_processing_reference(
         write_c1_result(session, item)
         return ""
 
-    worker = handoff_worker(
-        handoff_connection,
-        invalid_handler,
-    )
+    worker = handoff_worker(handoff_connection, invalid_handler)
 
-    with pytest.raises(ValueError, match="processing reference"):
-        worker.process_next()
-
+    assert worker.process_next() is None
     assert handoff_counts(handoff_connection) == (0, 0)
+
+    deferrals = deferral_rows(handoff_connection)
+
+    assert len(deferrals) == 1
+    assert "processing reference" in deferrals[0]["last_error"]
+
+    with handoff_connection.begin():
+        handoff_connection.execute(text("""
+            UPDATE pg_temp.c4_c1_delivery_deferrals
+            SET deferred_until = :past
+        """), {"past": NOW - timedelta(seconds=1)})
+
+    retry = handoff_worker(handoff_connection)
+
+    assert retry.process_next() is not None
+    assert retry.process_next() is None
+    assert handoff_counts(handoff_connection) == (1, 1)
 
 
 def test_c1_handoff_filters_source_origin(
@@ -545,7 +769,7 @@ def test_c1_handoff_separates_mixed_source_records(handoff_connection):
 
 
 @pytest.mark.parametrize("invalid_reference", [None, 123, "   "])
-def test_c1_handoff_rolls_back_invalid_acknowledgement(
+def test_c1_handoff_defers_invalid_acknowledgement(
     handoff_connection,
     invalid_reference,
 ):
@@ -557,10 +781,16 @@ def test_c1_handoff_rolls_back_invalid_acknowledgement(
 
     worker = handoff_worker(handoff_connection, handler)
 
-    with pytest.raises(ValueError, match="processing reference"):
-        worker.process_next()
-
+    assert worker.process_next() is None
     assert handoff_counts(handoff_connection) == (0, 0)
+
+    assert len(deferral_rows(handoff_connection)) == 1
+
+    with handoff_connection.begin():
+        handoff_connection.execute(text("""
+            UPDATE pg_temp.c4_c1_delivery_deferrals
+            SET deferred_until = :past
+        """), {"past": NOW - timedelta(seconds=1)})
 
     retry = handoff_worker(handoff_connection)
 
@@ -597,3 +827,350 @@ def test_postgres_accepted_blocks_inconsistent_assessment(
             )
 
         assert PostgresAcceptedTelemetryStore(session).count() == 0
+
+
+# ---------------------------------------------------------------------------
+# C1-reported regression: rainfall/context packets and queue blocking
+# ---------------------------------------------------------------------------
+
+
+def make_rainfall_packet():
+    return make_packet().model_copy(update={
+        "measurements": [
+            MeasurementEntry(
+                sensor_instance_id="RAIN-1",
+                sensor_type="rainfall",
+                value=4.2,
+                unit="mm",
+            )
+        ],
+    })
+
+
+def test_c1_handoff_delivers_rainfall_only_packet(
+    handoff_connection,
+):
+    """Rainfall-only accepted packets are delivered intact for
+    environmental context — never filtered or discarded by C4."""
+    packet = make_rainfall_packet()
+
+    stage_for_c1(handoff_connection, packet)
+
+    seen = {}
+
+    def handler(session, item):
+        seen["measurements"] = item.packet.measurements
+        return write_c1_result(session, item)
+
+    worker = handoff_worker(handoff_connection, handler)
+
+    receipt = worker.process_next()
+
+    assert receipt is not None
+    assert len(seen["measurements"]) == 1
+    assert seen["measurements"][0].sensor_type == "rainfall"
+    assert seen["measurements"][0].value == 4.2
+    assert handoff_counts(handoff_connection) == (1, 1)
+
+
+def test_c1_handoff_mixed_rainfall_moisture_preserved(
+    handoff_connection,
+):
+    """Mixed packets keep every measurement; C1 decides eligibility."""
+    packet = make_packet().model_copy(update={
+        "measurements": [
+            MeasurementEntry(
+                sensor_instance_id="RAIN-1",
+                sensor_type="rainfall",
+                value=4.2,
+                unit="mm",
+            ),
+            MeasurementEntry(
+                sensor_instance_id="SM-1",
+                sensor_type="soil_moisture",
+                value=0.42,
+                unit="fraction",
+            ),
+            MeasurementEntry(
+                sensor_instance_id="TILT-1",
+                sensor_type="tilt",
+                value=1.25,
+                unit="degree",
+            ),
+        ],
+    })
+
+    stage_for_c1(handoff_connection, packet)
+
+    seen = {}
+
+    def handler(session, item):
+        seen["types"] = [
+            m.sensor_type for m in item.packet.measurements
+        ]
+        return write_c1_result(session, item)
+
+    worker = handoff_worker(handoff_connection, handler)
+
+    assert worker.process_next() is not None
+    assert seen["types"] == ["rainfall", "soil_moisture", "tilt"]
+    assert handoff_counts(handoff_connection) == (1, 1)
+
+
+def test_c1_handoff_rainfall_only_does_not_block_moisture(
+    handoff_connection,
+):
+    """Even if C1's processor rejects rainfall-only packets, the
+    deferral mechanism lets the following moisture packet through."""
+    rain = make_rainfall_packet()
+
+    moist = make_packet().model_copy(update={
+        "packet_id": "PKT-MOIST-1",
+        "received_at": NOW + timedelta(seconds=5),
+    })
+
+    stage_for_c1(handoff_connection, rain)
+    stage_for_c1(handoff_connection, moist)
+
+    delivered = []
+
+    def handler(session, item):
+        types = {m.sensor_type for m in item.packet.measurements}
+
+        if types == {"rainfall"}:
+            raise RuntimeError("missing retry pin for context packet")
+
+        delivered.append(item.packet.packet_id)
+        return write_c1_result(session, item)
+
+    worker = handoff_worker(handoff_connection, handler)
+
+    receipt = worker.process_next()
+
+    assert receipt is not None
+    assert receipt.packet_id == "PKT-MOIST-1"
+    assert delivered == ["PKT-MOIST-1"]
+    assert handoff_counts(handoff_connection) == (1, 1)
+
+    # The rainfall packet remains accepted and deferred — preserved,
+    # not discarded — and becomes eligible again after backoff.
+    assert worker.process_next() is None
+
+    with Session(bind=handoff_connection) as session:
+        assert PostgresAcceptedTelemetryStore(
+            session
+        ).count() == 2
+
+
+# ---------------------------------------------------------------------------
+# Concurrency: two connections, real tables in an isolated schema
+# ---------------------------------------------------------------------------
+
+HANDOFF_SCHEMA_DDL = (
+    """
+    CREATE TABLE c4_accepted_telemetry (
+        observation_id TEXT PRIMARY KEY,
+        packet_id TEXT UNIQUE NOT NULL,
+        device_id TEXT NOT NULL,
+        zone_id TEXT NOT NULL,
+        received_at TIMESTAMPTZ NOT NULL,
+        telemetry_data JSONB NOT NULL,
+        c4_assessment_id TEXT NOT NULL,
+        c4_outcome TEXT CHECK (c4_outcome = 'ACCEPT'),
+        source_origin TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE c4_c1_delivery_receipts (
+        observation_id TEXT PRIMARY KEY
+            REFERENCES c4_accepted_telemetry(observation_id),
+        c4_assessment_id TEXT NOT NULL,
+        processing_reference TEXT NOT NULL,
+        acknowledged_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+    """,
+    """
+    CREATE TABLE c4_c1_delivery_deferrals (
+        observation_id TEXT PRIMARY KEY
+            REFERENCES c4_accepted_telemetry(observation_id),
+        attempts INTEGER NOT NULL DEFAULT 0,
+        deferred_until TIMESTAMPTZ,
+        last_error TEXT,
+        status TEXT NOT NULL DEFAULT 'DEFERRED'
+            CHECK (status IN ('DEFERRED', 'DEAD_LETTER')),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+    """,
+    """
+    CREATE TABLE c1_test_results (
+        observation_id TEXT PRIMARY KEY,
+        packet_id TEXT NOT NULL
+    )
+    """,
+)
+
+
+@pytest.fixture
+def handoff_schema():
+    """Two independent connections sharing real tables in a
+    throwaway schema — required for true row-lock concurrency tests."""
+    engine = create_engine(get_settings().database_url)
+    schema = f"c4_test_{uuid.uuid4().hex}"
+    connections = []
+
+    try:
+        with engine.begin() as connection:
+            connection.exec_driver_sql(
+                f'CREATE SCHEMA "{schema}"'
+            )
+
+        with engine.connect() as setup:
+            setup.exec_driver_sql(
+                f'SET search_path TO "{schema}", pg_catalog'
+            )
+
+            for ddl in HANDOFF_SCHEMA_DDL:
+                setup.execute(text(ddl))
+
+            setup.commit()
+
+        for _ in range(2):
+            connection = engine.connect()
+            connection.exec_driver_sql(
+                f'SET search_path TO "{schema}", pg_catalog'
+            )
+            connection.commit()
+            connections.append(connection)
+
+        yield connections
+
+    finally:
+        for connection in connections:
+            connection.close()
+
+        with engine.begin() as connection:
+            connection.exec_driver_sql(
+                f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'
+            )
+
+        engine.dispose()
+
+
+def stage_on_connection(connection, packet):
+    with Session(bind=connection) as session:
+        assert PostgresAcceptedTelemetrySink().accept(
+            packet,
+            make_assessment(packet),
+            session,
+        )
+        session.commit()
+
+
+def schema_worker(connection, handler=None, **kwargs):
+    if handler is None:
+        handler = write_c1_result
+
+    return PostgresC1HandoffWorker(
+        lambda: Session(bind=connection),
+        handler,
+        source_origin=SourceOrigin.SIMULATED,
+        **kwargs,
+    )
+
+
+def test_c1_handoff_concurrent_workers_skip_locked(
+    handoff_schema,
+):
+    """A row locked by one worker is skipped, not double-processed."""
+    first, second = handoff_schema
+
+    packet_one = make_packet()
+    packet_two = packet_one.model_copy(update={
+        "packet_id": "PKT-2",
+        "received_at": NOW + timedelta(seconds=5),
+    })
+
+    stage_on_connection(first, packet_one)
+    stage_on_connection(first, packet_two)
+
+    delivered = []
+
+    def handler(session, item):
+        delivered.append(item.packet.packet_id)
+        return write_c1_result(session, item)
+
+    # First connection holds a FOR UPDATE lock on the oldest row,
+    # simulating a worker mid-delivery.
+    first.begin()
+    first.execute(text("""
+        SELECT observation_id
+        FROM c4_accepted_telemetry
+        ORDER BY received_at, packet_id
+        LIMIT 1
+        FOR UPDATE
+    """)).scalar_one()
+
+    worker_second = schema_worker(second, handler)
+
+    receipt = worker_second.process_next()
+
+    # The locked oldest packet is skipped; the next eligible one
+    # is delivered by the second worker.
+    assert receipt is not None
+    assert receipt.packet_id == "PKT-2"
+    assert delivered == ["PKT-2"]
+
+    first.rollback()
+
+    worker_first = schema_worker(first, handler)
+
+    receipt = worker_first.process_next()
+
+    assert receipt is not None
+    assert receipt.packet_id == "PKT-1"
+    assert delivered == ["PKT-2", "PKT-1"]
+
+    # Both packets delivered exactly once across the two workers.
+    assert worker_first.process_next() is None
+    assert worker_second.process_next() is None
+    assert sorted(delivered) == ["PKT-1", "PKT-2"]
+
+
+def test_c1_handoff_concurrent_failure_deferral_is_safe(
+    handoff_schema,
+):
+    """A committed deferral is visible to a second worker, which can
+    then retry the packet exactly once."""
+    first, second = handoff_schema
+
+    stage_on_connection(first, make_packet())
+
+    calls = {"count": 0}
+
+    def flaky(session, item):
+        calls["count"] += 1
+        raise RuntimeError("controlled failure")
+
+    worker = schema_worker(first, flaky)
+
+    assert worker.process_next() is None
+    assert calls["count"] == 1
+
+    # Expire the deferral window, then a worker on a second
+    # connection sees the packet as eligible and retries it.
+    with first.begin():
+        first.execute(text("""
+            UPDATE c4_c1_delivery_deferrals
+            SET deferred_until = :past
+        """), {"past": NOW - timedelta(seconds=1)})
+
+    recovered = schema_worker(second, write_c1_result)
+
+    receipt = recovered.process_next()
+
+    assert receipt is not None
+    assert receipt.packet_id == "PKT-1"
+    assert calls["count"] == 1
+

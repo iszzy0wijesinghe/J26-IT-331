@@ -115,6 +115,31 @@ CREATE TABLE c4_accepted_telemetry (
     source_origin     TEXT NOT NULL,
     created_at        TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- C4 -> C1 delivery receipts: one row per acknowledged observation.
+CREATE TABLE c4_c1_delivery_receipts (
+    observation_id     TEXT PRIMARY KEY
+        REFERENCES c4_accepted_telemetry(observation_id),
+    c4_assessment_id   TEXT NOT NULL,
+    processing_reference TEXT NOT NULL,
+    acknowledged_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- C4 -> C1 delivery deferrals: bounded retry / dead-letter state so a
+-- failing packet cannot block the queue (head-of-line blocking fix).
+CREATE TABLE c4_c1_delivery_deferrals (
+    observation_id   TEXT PRIMARY KEY
+        REFERENCES c4_accepted_telemetry(observation_id),
+    attempts         INTEGER NOT NULL DEFAULT 0,
+    deferred_until   TIMESTAMPTZ,
+    last_error       TEXT,
+    status           TEXT NOT NULL DEFAULT 'DEFERRED'
+        CHECK (status IN ('DEFERRED', 'DEAD_LETTER')),
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX ix_c4_c1_deferrals_due
+    ON c4_c1_delivery_deferrals(status, deferred_until);
 ```
 
 Rationale: raw bytes stored **before** any parsing so malformed packets

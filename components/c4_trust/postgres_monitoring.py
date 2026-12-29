@@ -510,10 +510,20 @@ class PostgresC4Monitoring:
                         COUNT(r.observation_id) AS c1_acknowledged,
                         COUNT(*) FILTER (
                             WHERE r.observation_id IS NULL
-                        ) AS c1_pending
+                        ) AS c1_pending,
+                        COUNT(d.observation_id) FILTER (
+                            WHERE r.observation_id IS NULL
+                              AND d.status = 'DEFERRED'
+                        ) AS c1_deferred,
+                        COUNT(d.observation_id) FILTER (
+                            WHERE r.observation_id IS NULL
+                              AND d.status = 'DEAD_LETTER'
+                        ) AS c1_dead_lettered
                     FROM c4_accepted_telemetry AS a
                     LEFT JOIN c4_c1_delivery_receipts AS r
                         ON r.observation_id = a.observation_id
+                    LEFT JOIN c4_c1_delivery_deferrals AS d
+                        ON d.observation_id = a.observation_id
                     WHERE a.c4_outcome = 'ACCEPT'
                       AND a.source_origin = :source_origin
                       AND a.received_at >= :window_start

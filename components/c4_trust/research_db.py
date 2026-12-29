@@ -142,6 +142,7 @@ REQUIRED_TABLES = (
     "c4_ingest_inbox",
     "c4_accepted_telemetry",
     "c4_c1_delivery_receipts",
+    "c4_c1_delivery_deferrals",
     "component_evidence_events",
     "c4_research_schema_info",
 )
@@ -229,6 +230,25 @@ def initialize_research_schema(engine: Engine) -> None:
                 processing_reference TEXT NOT NULL,
                 acknowledged_at TIMESTAMPTZ NOT NULL DEFAULT now()
             )
+        """))
+
+        connection.execute(text("""
+            CREATE TABLE c4_c1_delivery_deferrals (
+                observation_id TEXT PRIMARY KEY
+                    REFERENCES c4_accepted_telemetry(observation_id),
+                attempts INTEGER NOT NULL DEFAULT 0,
+                deferred_until TIMESTAMPTZ,
+                last_error TEXT,
+                status TEXT NOT NULL DEFAULT 'DEFERRED'
+                    CHECK (status IN ('DEFERRED', 'DEAD_LETTER')),
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            )
+        """))
+
+        connection.execute(text("""
+            CREATE INDEX ix_c4_c1_deferrals_due
+                ON c4_c1_delivery_deferrals(status, deferred_until)
         """))
 
         connection.execute(text("""
