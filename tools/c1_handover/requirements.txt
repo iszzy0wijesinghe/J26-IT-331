@@ -1,0 +1,12 @@
+# Direct requirements for the isolated CPython 3.12 x64 Windows fixture.
+# Versions from C1.7.5 Linux evidence. Windows resolution is an acceptance gate.
+pytest==8.4.2
+SQLAlchemy==2.1.10
+psycopg[binary]==3.3.10
+xgboost==3.4.1
+numpy==2.5.4
+scipy==1.18.1
+pandas==3.0.6
+scikit-learn==1.9.1
+pydantic==2.14.4
+pydantic-settings==2.16.4
