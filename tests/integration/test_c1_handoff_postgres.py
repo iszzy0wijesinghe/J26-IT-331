@@ -102,6 +102,13 @@ def test_native_worker_rollback_retry_and_dashboard(tmp_path):
                     acknowledged_at timestamptz default now())""")
                 )
                 conn.execute(
+                    text("""CREATE TEMP TABLE c4_c1_delivery_deferrals (
+                    observation_id text primary key references c4_accepted_telemetry,
+                    attempts integer not null, deferred_until timestamptz, last_error text,
+                    status text not null, created_at timestamptz not null,
+                    updated_at timestamptz not null)""")
+                )
+                conn.execute(
                     text("""CREATE TEMP TABLE test_results(
                     id text primary key, accepted text,c4 text,body jsonb)""")
                 )
@@ -135,13 +142,20 @@ def test_native_worker_rollback_retry_and_dashboard(tmp_path):
                 assert session.scalar(text("SELECT count(*) FROM component_evidence_events")) == 2
                 raise RuntimeError("intentional post-flush failure")
 
-            with (
-                patch.object(hp, "_publish", fail_after_flush),
-                pytest.raises(RuntimeError, match="intentional post-flush failure"),
-            ):
-                worker.process_next()
-            assert counts() == [0, 0, 0, 0, 0]
-            receipt = worker.process_next()
+            clock = [datetime.now(UTC)]
+            with patch.object(worker, "_clock", lambda: clock[0]):
+                with patch.object(hp, "_publish", fail_after_flush):
+                    assert worker.process_next() is None
+                assert counts() == [0, 0, 0, 0, 0]
+                rows = worker.list_deferrals()
+                assert len(rows) == 1 and rows[0].attempts == 1
+                assert rows[0].status == "DEFERRED"
+                assert "intentional post-flush failure" in rows[0].last_error
+                assert worker.process_next() is None
+                assert worker.list_deferrals() == rows
+                clock[0] = rows[0].deferred_until
+                receipt = worker.process_next()
+                assert receipt.observation_id == rows[0].observation_id
             assert receipt.processing_reference == "fixture:" + receipt.observation_id
             assert hp.make_worker(factory, proc).process_next() is None
             assert counts() == [1, 3, 2, 2, 1]
@@ -201,7 +215,7 @@ def test_native_handoff_contract_without_database():
     session.in_transaction.return_value = True
     candidate, existing, accepted, receipt = [MagicMock() for _ in range(4)]
     candidate.mappings().one_or_none.return_value = asdict(record)
-    existing.scalar_one_or_none.return_value = None
+    existing.mappings().one.return_value = {"receipted": False, "deferred": False}
     accepted.mappings().one_or_none.return_value = asdict(record)
     receipt.scalar_one.return_value = datetime.now(UTC)
     session.execute.side_effect = [candidate, existing, accepted, receipt]

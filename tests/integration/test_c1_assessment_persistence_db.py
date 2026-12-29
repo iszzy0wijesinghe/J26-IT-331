@@ -122,6 +122,13 @@ def test_postgres_worker(tmp_path):
                     c4_assessment_id text,processing_reference text not null,
                     acknowledged_at timestamptz default now())""")
                 )
+                conn.execute(
+                    text("""CREATE TEMP TABLE c4_c1_delivery_deferrals (
+                    observation_id text primary key references c4_accepted_telemetry,
+                    attempts integer not null, deferred_until timestamptz, last_error text,
+                    status text not null, created_at timestamptz not null,
+                    updated_at timestamptz not null)""")
+                )
 
             def factory():
                 return Session(bind=conn)
@@ -179,13 +186,20 @@ def test_postgres_worker(tmp_path):
                 assert s.scalar(text("SELECT count(*) FROM component_evidence_events")) == 2
                 raise RuntimeError("post-flush failure")
 
-            with (
-                patch.object(hp, "_publish", fail),
-                pytest.raises(RuntimeError, match="post-flush"),
-            ):
-                worker.process_next()
-            assert counts() == [0, 0, 0, 0, 0]
-            receipt = worker.process_next()
+            clock = [datetime.now(UTC)]
+            with patch.object(worker, "_clock", lambda: clock[0]):
+                with patch.object(hp, "_publish", fail):
+                    assert worker.process_next() is None
+                assert counts() == [0, 0, 0, 0, 0]
+                rows = worker.list_deferrals()
+                assert len(rows) == 1 and rows[0].attempts == 1
+                assert rows[0].status == "DEFERRED"
+                assert "post-flush failure" in rows[0].last_error
+                assert worker.process_next() is None
+                assert worker.list_deferrals() == rows
+                clock[0] = rows[0].deferred_until
+                receipt = worker.process_next()
+                assert receipt.observation_id == rows[0].observation_id
             assert receipt.processing_reference == ap.processing_reference(record.observation_id)
             assert hp.make_worker(factory, proc).process_next() is None
             assert counts() == [1, 2, 2, 2, 1]

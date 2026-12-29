@@ -11,6 +11,7 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256
+from math import isfinite
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -62,6 +63,7 @@ class RuntimeProcessor:
     origin: SourceOrigin
     test_run_id: str | None
     manifest_json: str
+    allow_rain_context_receipt: bool = False
 
     def __post_init__(self):
         if not isinstance(self.origin, SourceOrigin):
@@ -110,6 +112,26 @@ class RuntimeProcessor:
         if not any(m.sensor_type.upper() == "SOIL_MOISTURE" for m in original.measurements):
             # Deliberately not an assessment or success receipt. C4/Core must agree
             # how the queue advances for accepted but non-C1-target telemetry.
+            if (
+                self.allow_rain_context_receipt
+                and all(
+                    m.sensor_type.upper() == "RAINFALL"
+                    and m.unit == "mm"
+                    and m.value is not None
+                    and isfinite(m.value)
+                    and m.value >= 0
+                    for m in original.measurements
+                )
+                and original.measurements
+            ):
+                # Receipt itself is the durable disposition; no ML or Golden write.
+                payload = json.dumps(
+                    [item.observation_id, item.c4_assessment_id, original.model_dump(mode="json")],
+                    sort_keys=True,
+                    separators=(",", ":"),
+                    allow_nan=False,
+                )
+                return "c1-context-rain-v1:" + sha256(payload.encode()).hexdigest()
             raise BlockedPacket("NO_MOISTURE_TARGET")
         plan = self.source.get_plan(session, packet.packet_id)
         if (
@@ -127,7 +149,7 @@ class RuntimeProcessor:
 
 @dataclass(frozen=True, slots=True)
 class PollResult:
-    status: Literal["DELIVERED", "IDLE", "BLOCKED", "NON_TARGET"]
+    status: Literal["DELIVERED", "CONTEXT_ONLY", "IDLE", "BLOCKED", "NON_TARGET"]
     receipt: C1DeliveryReceipt | None = None
     packet_id: str | None = None
     accepted_id: str | None = None
@@ -158,7 +180,9 @@ class Runtime:
         if receipt is None:
             return PollResult("IDLE")
         return PollResult(
-            "DELIVERED",
+            "CONTEXT_ONLY"
+            if receipt.processing_reference.startswith("c1-context-rain-v1:")
+            else "DELIVERED",
             receipt=receipt,
             packet_id=receipt.packet_id,
             accepted_id=receipt.observation_id,
@@ -174,6 +198,7 @@ def compose_runtime(
     model_directory: Path,
     origin: SourceOrigin,
     test_run_id: str | None,
+    allow_rain_context_receipt: bool = False,
 ) -> Runtime:
     """Use database.session.create_session_factory(approved_engine) at composition.
 
@@ -192,5 +217,6 @@ def compose_runtime(
         origin,
         test_run_id,
         raw.decode("utf-8"),
+        allow_rain_context_receipt,
     )
     return Runtime(make_worker(session_factory, processor))

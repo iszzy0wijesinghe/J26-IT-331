@@ -142,16 +142,25 @@ def test_poll_stops_after_refusal(plan, reason, status):
     worker.process_next.assert_called_once_with()
 
 
-def test_idle_and_receipt(plan):
+@pytest.mark.parametrize("expected", ["DELIVERED", "CONTEXT_ONLY"])
+def test_idle_and_receipt(plan, expected):
     worker = Mock()
     receipt = SimpleNamespace(
-        packet_id=plan.target.packet.packet_id, observation_id=plan.target.accepted_id
+        packet_id=plan.target.packet.packet_id,
+        observation_id=plan.target.accepted_id,
+        processing_reference=(
+            ap.processing_reference(plan.target.accepted_id)
+            if expected == "DELIVERED"
+            else "c1-context-rain-v1:" + "a" * 64
+        ),
     )
     worker.process_next.side_effect = [None, receipt]
     runtime = ri.Runtime(worker)
     assert runtime.poll_once().status == "IDLE"
     result = runtime.poll_once()
-    assert result.status == "DELIVERED" and result.receipt is receipt
+    assert result.status == expected and result.receipt is receipt
+    assert result.packet_id == receipt.packet_id
+    assert result.accepted_id == receipt.observation_id
 
 
 def test_unknown_failure_propagates():

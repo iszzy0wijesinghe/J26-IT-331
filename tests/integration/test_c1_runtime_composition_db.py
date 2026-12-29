@@ -278,6 +278,13 @@ def test_actual_c4_worker_postgres(tmp_path):
                     c4_assessment_id text, processing_reference text not null,
                     acknowledged_at timestamptz default now())""")
                 )
+                conn.execute(
+                    text("""CREATE TEMP TABLE c4_c1_delivery_deferrals (
+                    observation_id text primary key references c4_accepted_telemetry,
+                    attempts integer not null, deferred_until timestamptz, last_error text,
+                    status text not null, created_at timestamptz not null,
+                    updated_at timestamptz not null)""")
+                )
 
             def factory():
                 return Session(bind=conn, autoflush=False, expire_on_commit=False)
@@ -320,13 +327,20 @@ def test_actual_c4_worker_postgres(tmp_path):
                 publish(s, results)
                 raise RuntimeError("after evidence flush")
 
-            with (
-                patch.object(hp, "_publish", fail),
-                pytest.raises(RuntimeError, match="after evidence"),
-            ):
-                runtime.poll_once()
-            assert counts() == [1, 2, 0, 0, 0]
-            receipt = runtime.poll_once()
+            clock = [datetime.now(UTC)]
+            with patch.object(runtime.worker, "_clock", lambda: clock[0]):
+                with patch.object(hp, "_publish", fail):
+                    assert runtime.poll_once().status == "IDLE"
+                assert counts() == [1, 2, 0, 0, 0]
+                rows = runtime.worker.list_deferrals()
+                assert len(rows) == 1 and rows[0].attempts == 1
+                assert rows[0].status == "DEFERRED"
+                assert "after evidence" in rows[0].last_error
+                assert rows[0].observation_id == record.observation_id
+                assert runtime.poll_once().status == "IDLE"
+                assert runtime.worker.list_deferrals() == rows
+                clock[0] = rows[0].deferred_until
+                receipt = runtime.poll_once()
             assert receipt.status == "DELIVERED"
             assert receipt.receipt.processing_reference == ap.processing_reference(
                 record.observation_id
@@ -336,6 +350,59 @@ def test_actual_c4_worker_postgres(tmp_path):
             with factory() as s, s.begin():
                 inspect_results(s, table, plan)
             print("Actual C4 worker: rollback [1,2,0,0,0]; committed [1,2,2,2,1]")
+            # Explicit test-only opt-in; production remains disabled pending Core approval.
+            rain = packet.model_copy(
+                update={
+                    "packet_id": packet.packet_id + "-rain",
+                    "sequence_no": None if packet.sequence_no is None else packet.sequence_no + 1,
+                    "measurements": [
+                        packet.measurements[0].model_copy(
+                            update={
+                                "sensor_type": "RAINFALL",
+                                "unit": "mm",
+                                "value": 1.2,
+                            }
+                        )
+                    ],
+                }
+            )
+            assert rain.sequence_no == (
+                None if packet.sequence_no is None else packet.sequence_no + 1
+            )
+            rain_gate = gate.model_copy(
+                update={
+                    "packet_id": rain.packet_id,
+                    "assessment_id": "fixture-c4-rain",
+                }
+            )
+            with factory() as s, s.begin():
+                persist_telemetry_packet(s, rain)
+                PostgresAcceptedTelemetrySink().accept(rain, rain_gate, s)
+            context_runtime = ri.compose_runtime(
+                session_factory=factory,
+                plan_source=cp.InMemoryPlanSource((plan,)),
+                pin_lookup=lambda s, key: None,
+                store=ap.SQLStore(*table.c),
+                model_directory=Path(os.environ["C1_XGB_ARTIFACT_DIR"]),
+                origin=SourceOrigin.SIMULATED,
+                test_run_id="demo",
+                allow_rain_context_receipt=True,
+            )
+            before = counts()
+            result = context_runtime.poll_once()
+            assert result.status == "CONTEXT_ONLY"
+            assert result.packet_id == rain.packet_id
+            assert result.receipt.c4_assessment_id == rain_gate.assessment_id
+            assert result.receipt.processing_reference.startswith("c1-context-rain-v1:")
+            assert counts() == before[:4] + [before[4] + 1]
+            assert not any(
+                d.observation_id == result.accepted_id
+                for d in context_runtime.worker.list_deferrals()
+            )
+            assert context_runtime.poll_once().status == "IDLE"
+            with factory() as s, s.begin():
+                assert ap.original_packet(s, rain.packet_id) == rain
+
     finally:
         if engine is not None:
             engine.dispose()
