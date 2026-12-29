@@ -1,0 +1,9 @@
+{
+    "policy_version": "adaptive-retraining-policy-1.0.0",
+    "environmental_training_enabled": true,
+    "landslide_training_enabled": true,
+    "minimum_new_development_examples": 20,
+    "minimum_seconds_between_attempts": 86400,
+    "allow_configuration_only_retraining": false,
+    "evaluate_fresh_holdout": true
+}
