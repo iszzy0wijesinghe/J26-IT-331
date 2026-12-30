@@ -1,0 +1,18 @@
+{
+    "policy_version": "1.1.0",
+    "stage_timeout_seconds": 1800,
+    "enable_environmental_adaptation": true,
+    "enable_landslide_adaptation": true,
+    "retraining_policy_path": "components/c3_forecasting/adaptive_retraining_policy.json",
+    "retraining_history_path": "data/processed/c3/adaptive_retraining.sqlite3",
+    "lifecycle_state_path": "model_storage/c3/lifecycle/model_lifecycle.sqlite3",
+    "maximum_dataset_age_seconds": 2592000,
+    "maximum_execution_dataset_age_seconds": 86400,
+    "maximum_learning_report_age_seconds": 3600,
+    "dataset_patterns": {
+        "environmental_dataset": "physical_dataset_*.json",
+        "environmental_split": "operational_split_*.json",
+        "landslide_dataset": "landslide_candidate_dataset_*.json",
+        "landslide_split": "landslide_candidate_split_*.json"
+    }
+}
