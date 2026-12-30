@@ -1,0 +1,9 @@
+{
+    "policy_version": "1.0.0",
+    "learn_environmental_thresholds": true,
+    "stage_timeout_seconds": 900,
+    "threshold_policy_path": "components/c3_forecasting/environmental_threshold_policy.json",
+    "lifecycle_inference_config_path": "components/c3_forecasting/lifecycle_inference_config.json",
+    "lifecycle_state_path": "model_storage/c3/lifecycle/model_lifecycle.sqlite3",
+    "landslide_ledger_path": "data/processed/c3/landslide_forecasts.sqlite3"
+}
