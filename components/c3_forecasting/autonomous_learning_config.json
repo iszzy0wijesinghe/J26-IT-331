@@ -1,0 +1,16 @@
+{
+    "policy_version": "1.0.0",
+    "stage_timeout_seconds": 900,
+    "enable_environmental_learning": true,
+    "enable_landslide_learning": true,
+    "landslide_forecast_ledger": "data/processed/c3/landslide_forecasts.sqlite3",
+    "landslide_outcome_report": null,
+    "landslide_performance_policy": "components/c3_forecasting/landslide_performance_policy.json",
+    "environmental_performance": {
+        "reference_window_size": 60,
+        "recent_window_size": 30,
+        "minimum_samples": 20,
+        "minimum_coverage": 0.90,
+        "drift_mae_ratio": 1.25
+    }
+}
