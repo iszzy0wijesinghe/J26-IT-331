@@ -15,7 +15,7 @@ export const ADMIN_PAGES = [
   { id: 'c4', label: 'C4 packet activity', icon: '◈', group: 'Security Management (C4)' },
   { id: 'security-alerts', label: 'Security alerts', icon: '⚠', group: 'Security Management (C4)' },
   { id: 'rejections', label: 'Rejected packets & reasons', icon: '⊘', group: 'Security Management (C4)' },
-  { id: 'forecasts', label: 'Forecast timelines', icon: '◔', group: 'Intelligence' },
+  { id: 'forecasts', label: 'C3 Forecast Intelligence', icon: '◔', group: 'Intelligence' },
   { id: 'models', label: 'ML experiments', icon: '◇', group: 'Intelligence' },
   { id: 'incidents', label: 'Incidents & modes', icon: '⚑', group: 'Intelligence' },
   { id: 'users', label: 'Users & permissions', icon: '♙', group: 'Administration' },
@@ -46,7 +46,11 @@ export const PAGE_META = {
   c4: ['C4 security assessment log', 'Packet-level verification, trust scores and audit outcomes', 'C4'],
   'security-alerts': ['C4 security alerts', 'Rejected and quarantined C4 assessments, not landslide alerts', 'C4'],
   rejections: ['Rejected packet reasons', 'Mandatory security failures and individual rejection reason codes', 'C4'],
-  forecasts: ['Future prediction timeline', 'C3 risk-first forecasts and sensor trajectories', 'C3'],
+  forecasts: [
+    'C3 Forecast Intelligence',
+    'Environmental forecasts, landslide development scores, sensor readiness and autonomous forecasting status',
+    'C3'
+  ],
   models: ['AI/ML experiments & champions', 'Offline candidates, registry and safe release approvals', 'Core / MLOps'],
   incidents: ['Incidents & operating modes', 'Decision Engine owns safe commands and incident clearance', 'Core / C3'],
   users: ['Users & permissions', 'Role, resource and operation permissions enforced by backend', 'Core'],

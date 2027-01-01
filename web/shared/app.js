@@ -1,6 +1,8 @@
 import { ADMIN_PAGES, CUSTOMER_PAGES, PAGE_META } from './config.js';
 import { getJson, endpoints } from './api.js';
 import { renderEvidencePage, EVIDENCE_ROUTES } from './observability.js';
+import { renderC3Dashboard } from '../admin/c3/dashboard.js';
+import { renderC3ResearchDashboard } from '../admin/c3/research_dashboard.js';
 
 const type = document.body.dataset.app === 'customer' ? 'customer' : 'admin';
 const pages = type === 'admin' ? ADMIN_PAGES : CUSTOMER_PAGES;
@@ -109,10 +111,87 @@ function renderMonitoring() {
   return element('div','page-content',panel('Live telemetry','No physical telemetry ingestion is connected to this UI yet.',emptyState('Awaiting sensor-stream integration','Never interpret an unavailable measurement as zero or safe. Core/IoT will connect UART/LoRa acquisition and calibrated measurements here.')),
   panel('Sensor families in scope','Catalog references the agreed hardware design; availability varies by pipe type.',renderInfoChips(['Soil moisture','Rainfall','Tilt','Vibration','FSR','Temperature','Humidity','Pressure','Voltage/current'])));
 }
+let currentC3View = 'research';
+
 function renderForecasts() {
-  return element('div','page-content',element('div','notice notice--amber','No validated live C3 risk forecast is connected. UNKNOWN is not LOW RISK.'),
-    panel('Future Prediction Timeline','C3 owns future sensor forecasts and independently trained landslide-event risk.',emptyState('Forecast data unavailable','When integrated, this view will show zone-scoped forecast windows, uncertainty, source quality, model version and last update time.')),
-    panel('Mode planning boundaries','C3 proposes; Decision Engine validates and executes approved control actions.',renderInfoChips(['DEEP_SLEEP','IDLE','RISK','WARNING','EMERGENCY','UNKNOWN / DEGRADED'])));
+  const root = element(
+    'div',
+    'page-content'
+  );
+
+  const tabs = element(
+    'div',
+    'c3-view-tabs'
+  );
+
+  const content = element(
+    'div',
+    'page-content'
+  );
+
+  const views = [
+    {
+      id: 'research',
+      label: 'Research Dashboard',
+      render: renderC3ResearchDashboard,
+    },
+    {
+      id: 'operational',
+      label: 'Operational Dashboard',
+      render: renderC3Dashboard,
+    },
+  ];
+
+  function updateView() {
+    tabs.replaceChildren();
+
+    for (const view of views) {
+      const active =
+        currentC3View === view.id;
+
+      const tab = button(
+        view.label,
+
+        () => {
+          if (currentC3View === view.id) {
+            return;
+          }
+
+          currentC3View = view.id;
+
+          updateView();
+        },
+
+        active
+          ? 'tab tab--active'
+          : 'tab'
+      );
+
+      tab.setAttribute(
+        'aria-pressed',
+        String(active)
+      );
+
+      tabs.append(tab);
+    }
+
+    const selected = views.find(
+      view => view.id === currentC3View
+    );
+
+    content.replaceChildren(
+      selected.render()
+    );
+  }
+
+  root.append(
+    tabs,
+    content
+  );
+
+  updateView();
+
+  return root;
 }
 const modelCandidates = {
   C1: ['Multiclass XGBoost (initial candidate)','Random Forest','LightGBM','Physical/statistical baselines'],

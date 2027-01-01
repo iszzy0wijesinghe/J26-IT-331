@@ -1,0 +1,7 @@
+{
+    "policy_version": "1.0.0",
+    "dataset_refresh_interval_seconds": 21600,
+    "learning_interval_seconds": 900,
+    "forecast_interval_seconds": 300,
+    "stage_timeout_seconds": 7200
+}

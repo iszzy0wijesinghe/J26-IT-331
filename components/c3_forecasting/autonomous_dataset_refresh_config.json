@@ -1,0 +1,20 @@
+{
+    "policy_version": "1.0.0",
+    "enable_landslide_dataset_refresh": true,
+    "historical_window_seconds": 1209600,
+    "forecast_origin_stride_seconds": 3600,
+    "candidate_horizons_seconds": [
+        1800,
+        3600,
+        10800,
+        21600,
+        43200,
+        86400
+    ],
+    "maximum_origins": 500,
+    "maximum_planned_examples": 100000,
+    "maximum_input_records": 250000,
+    "maximum_landslide_windows": 100000,
+    "operational_split_config_path": null,
+    "landslide_split_policy_path": "components/c3_forecasting/landslide_split_policy.json"
+}

@@ -1,0 +1,101 @@
+/* GeoNex C3 research dashboard */
+
+.c3-view-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px;
+  background: #ffffff;
+  border: 1px solid #e3e9f1;
+  border-radius: 13px;
+  width: fit-content;
+}
+
+.c3-view-tabs .tab {
+  min-width: 145px;
+  padding: 12px 18px;
+}
+
+.c3-research-hero {
+  min-height: 150px;
+  align-items: center;
+}
+
+.c3-research-hero p {
+  max-width: 680px;
+}
+
+.c3-research-hero .chip-row {
+  justify-content: flex-end;
+}
+
+.c3-bar-row {
+  display: grid;
+  grid-template-columns: 115px minmax(0, 1fr) 35px;
+  gap: 12px;
+  align-items: center;
+  margin: 18px 0;
+  font-size: 0.8rem;
+}
+
+.c3-bar-track {
+  height: 15px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: #e7edf2;
+}
+
+.c3-bar-fill {
+  height: 100%;
+  border-radius: 5px;
+  transition: width 200ms ease;
+}
+
+.c3-bar-green {
+  background: #168b87;
+}
+
+.c3-bar-amber {
+  background: #d1953f;
+}
+
+.c3-bar-grey {
+  background: #8493a4;
+}
+
+.c3-bar-row strong {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.c3-trajectory-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 380px;
+  border: 1px solid #e3e9f1;
+  border-radius: 12px;
+  background: #ffffff;
+  margin: 16px 0;
+}
+
+@media (max-width: 700px) {
+  .c3-view-tabs {
+    width: 100%;
+  }
+
+  .c3-view-tabs .tab {
+    flex: 1;
+    min-width: 110px;
+  }
+
+  .c3-research-hero {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .c3-bar-row {
+    grid-template-columns: 95px minmax(0, 1fr) 28px;
+    gap: 8px;
+  }
+}

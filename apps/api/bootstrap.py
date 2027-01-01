@@ -15,10 +15,13 @@ import ipaddress
 import os
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+from components.c3_forecasting.api.dashboard_api import (
+    router as c3_dashboard_router,
+)
 from shared.config.topology_registry import load_topology_fixture
 from apps.observability.read import ALLOWED_PAGES, get_dashboard_page
 from database.session import create_database_engine, create_session_factory
@@ -57,6 +60,12 @@ def _preview_allowed(request: Request) -> bool:
 def _require_preview(request: Request) -> None:
     if not _preview_allowed(request):
         raise HTTPException(status_code=404, detail="Unavailable")
+
+
+app.include_router(
+    c3_dashboard_router,
+    dependencies=[Depends(_require_preview)],
+)
 
 
 def _permitted_docs() -> dict[str, Path]:

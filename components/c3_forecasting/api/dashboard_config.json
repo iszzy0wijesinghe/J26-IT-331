@@ -1,0 +1,4 @@
+{
+    "policy_version": "1.0.0",
+    "maximum_forecast_age_seconds": 900
+}
